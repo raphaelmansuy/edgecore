@@ -89,7 +89,11 @@ Phase 4 fixes all three with a layered identity stack:
 
 ```bash
 # Install Istio with ambient mode (lower overhead, no per-pod sidecar in dev)
-curl -L https://istio.io/downloadIstio | sh -
+# VERSION NOTE: minimum tested = v1.24; SOTA May 2026 = v1.29.2 stable.
+#   Ambient mode graduated stable in v1.22+. No breaking changes in
+#   AuthorizationPolicy/PeerAuthentication API. Upgrade to v1.29.x recommended.
+#   Ref: https://istio.io/latest/news/releases/
+curl -L https://istio.io/downloadIstio | ISTIO_VERSION=1.29.2 sh -
 istioctl install --set profile=ambient --set meshConfig.accessLogFile=/dev/stdout
 
 # Label agent namespaces for ambient capture
@@ -267,9 +271,65 @@ tokenRefresherContainer := corev1.Container{
 - [ ] Token refresher sidecar injects JWT at `/var/run/agent/token`
 - [ ] Agent can read valid JWT from `/var/run/agent/token`
 
----
+#### DPoP: Sender-Constrained Tokens (RFC 9449)
 
-## Step 4.3 — Token Exchange Service (RFC 8693)
+> **SOTA Coverage** ([Coverage Matrix § 2](./07-sota-coverage-matrix.md)): DPoP (Demonstration of Proof-of-Possession) binds access tokens to the agent's private key. Even if an attacker intercepts the bearer token, it cannot be replayed from a different client. Required for financial and healthcare compliance scenarios.
+
+```go
+// How DPoP works in EdgeCore (agent code — any language with DPoP library)
+//
+// Standard OAuth 2.0 Bearer token: any holder can use it
+//   Authorization: Bearer eyJ...
+//
+// DPoP-bound token: only the key holder can use it
+//   Authorization: DPoP eyJ...
+//   DPoP: eyJ...  ← proof token (signed with agent's private key, includes HTTP method + URL)
+//
+// The resource server (Kagent gateway) verifies the DPoP proof matches the token.
+```
+
+```yaml
+# Enable DPoP in Keycloak realm (optional per-client)
+# In edgecore-realm.json — enable DPoP for high-value agents:
+{
+  "clients": [
+    {
+      "clientId": "payment-agent",
+      "attributes": {
+        "dpop.bound.access.tokens": "true"   // Keycloak 23+ supports DPoP
+      }
+    }
+  ]
+}
+```
+
+```go
+// operator/api/v1/agentdeployment_types.go — DPoP flag
+type AgentIdentitySpec struct {
+    // DPoP enables Demonstration of Proof-of-Possession token binding.
+    // When true, the token-refresher sidecar generates an ECDSA P-256 key
+    // and requests DPoP-bound tokens from Keycloak.
+    // Recommended: true for agents that handle payments, PII, or audit-sensitive ops.
+    // +kubebuilder:default=false
+    DPoP bool `json:"dpop,omitempty"`
+}
+```
+
+```bash
+# Verify DPoP is active: the agent's access token contains `cnf.jkt` claim
+kubectl exec -n agents deploy/payment-agent -- \
+  cat /var/run/agent/token | \
+  python3 -c "import sys,base64,json; t=sys.stdin.read().strip().split('.')[1]; \
+  print(json.loads(base64.b64decode(t+'==')))" | \
+  python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('cnf', {}))"
+# → {"jkt": "abc123..."}  ← DPoP key thumbprint present
+```
+
+- [ ] `spec.identity.dpop: true` field added to AgentDeploymentSpec
+- [ ] Token refresher generates ECDSA key when DPoP enabled
+- [ ] Keycloak `dpop.bound.access.tokens: true` set for high-value agent clients
+- [ ] DPoP proof header validated by Kagent gateway (Kagent v0.9 supports DPoP)
+- [ ] Test: DPoP token cannot be replayed from a different pod (replay returns 401)
 
 **Why Token Exchange?** Without TES, Agent A can call Agent B and pass along its full-scope token. Agent B then has all of Agent A's permissions — including permissions that were never intended for Agent B. This is the **Confused Deputy Problem** in multi-hop agent chains. RFC 8693 (OAuth 2.0 Token Exchange) fixes this: Agent A exchanges its token for a narrower-scoped token before calling Agent B. See [Delegated Auth](../docs/14-delegated-auth/01-delegated-auth.md).
 
@@ -494,6 +554,181 @@ spec:
 
 ---
 
+## Step 4.5 — G7: WASM / Spin Stateless Tool Execution
+
+**Why WASM in Phase 4?** SOTA Assessment G7 assigns WASM/Spin to Phase 4, co-located with identity because WASM sandboxes require the same admission control and identity pipeline as MicroVM agents. Spin WASM tools run at <5ms cold start — 30x faster than MicroVM (150ms) — making them ideal for stateless validators, formatters, and schema tools. See [SOTA Assessment § G7](../docs/00-sota-assessment/01-sota-assessment.md) and [Compute Plane § WASM](../docs/05-compute-plane/01-compute-plane.md).
+
+```
+WASM vs. MicroVM Decision Matrix
+
++--------------------+-----------------------+------------------------+
+| Criterion          | WASM / Spin           | MicroVM (Kata+FC)      |
++--------------------+-----------------------+------------------------+
+| Cold start         | <5ms                  | 150–300ms              |
+| Memory overhead    | ~512KB per instance   | 50MB+ per instance     |
+| Filesystem access  | ❌ WASI-limited (none) | ✅ Full POSIX          |
+| Network access     | ✅ HTTP only (outbound)| ✅ Full                |
+| Persistent state   | ❌ No                  | ✅ Yes (Dapr)          |
+| GPU access         | ❌ No                  | ⚠️ Partial (Phase 5)   |
+| Suitable for       | Stateless tools:       | Full agents:           |
+|                    | formatters, validators | LLM reasoning loops    |
+|                    | schema converters      | stateful sessions      |
+|                    | simple transformers    | file-based agents      |
++--------------------+-----------------------+------------------------+
+Rule: Use WASM for stateless tools. Use MicroVM for stateful agents.
+```
+
+```bash
+# Install containerd-shim-spin for WASM runtime support
+# containerd-shim-spin integrates Spin (Fermyon) WASM runtime into containerd
+# Requires: containerd ≥ 1.7, runc, node pool labeled edgecore.io/wasm=true
+
+# Install on WASM-capable nodes (DaemonSet with node selector)
+kubectl apply -f https://github.com/deislabs/containerd-wasm-shims/releases/latest/download/containerd-wasm-shims-installer.yaml
+
+# Create RuntimeClass for Spin WASM
+kubectl apply -f - <<'EOF'
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: spin
+handler: spin
+scheduling:
+  nodeSelector:
+    edgecore.io/wasm: "true"
+EOF
+```
+
+```yaml
+# config/wasm/wasm-node-labeling.yaml
+# WHY separate node pool for WASM: not all nodes need containerd-shim-spin.
+# Only label nodes that have the shim installed.
+# Production: use a dedicated node group (e.g., AWS t3.small — WASM is lightweight)
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wasm-shim-installer
+  namespace: edgecore-system
+spec:
+  selector:
+    matchLabels:
+      app: wasm-shim-installer
+  template:
+    metadata:
+      labels:
+        app: wasm-shim-installer
+    spec:
+      nodeSelector:
+        # Only run on nodes pre-labeled for WASM capability
+        edgecore.io/wasm-capable: "true"
+      # ... install shim binary into containerd config ...
+```
+
+#### Register a WASM Tool in CLIToolRegistry
+
+```yaml
+# Example: JSON schema validator WASM tool
+# Validates tool input against a JSON schema in <5ms cold start
+apiVersion: edgecore.io/v1
+kind: CLIToolRegistry
+metadata:
+  name: wasm-tools
+  namespace: edgecore-system
+spec:
+  tools:
+    - name: json_schema_validator
+      description: "Validate JSON data against a schema. Returns errors or 'valid'."
+      runtime: wasm-spin   # ← WASM runtime (requires containerd-shim-spin node)
+      image: "ghcr.io/edgecore-io/tools/json-validator:0.1.0"
+      # WHY WASM image: Spin WASM tool is an OCI image containing a .wasm module.
+      # The image does not need a Linux base — it's pure WASM bytecode.
+      schema:
+        raw: |
+          {
+            "type": "object",
+            "properties": {
+              "data": {"type": "object", "description": "JSON data to validate"},
+              "schema": {"type": "object", "description": "JSON Schema to validate against"}
+            },
+            "required": ["data", "schema"]
+          }
+
+    - name: markdown_to_html
+      description: "Convert Markdown text to HTML"
+      runtime: wasm-spin
+      image: "ghcr.io/edgecore-io/tools/md-converter:0.1.0"
+      schema:
+        raw: |
+          {"type": "object", "properties": {"markdown": {"type": "string"}}, "required": ["markdown"]}
+```
+
+#### WASM Tool Limitations (Documented — Edge Cases)
+
+> **⚠️ WASM Edge Cases** — These are hard limitations of WASM/WASI; they are NOT bugs. Operators must understand them when choosing WASM vs MicroVM:
+
+| Limitation | Impact | Workaround |
+|-----------|--------|-----------|
+| No filesystem persistence | WASM tool cannot read/write files between calls | Use MicroVM for file-based tools; WASM for in-memory transforms |
+| No Dapr state access | WASM tool has no session state | Stateless by design; pass all context in tool call arguments |
+| No GPU | WASM cannot access VGPU or CUDA | Use MicroVM with GPU RuntimeClass (Phase 5) |
+| HTTP-only networking | WASM tool cannot use raw TCP/UDP | Use MicroVM for tools needing gRPC, SSH, etc. |
+| Module size limit | Spin .wasm module ≤ 50MB recommended | Large ML inference models → MicroVM |
+| No persistent processes | Each tool call starts a fresh WASM instance | Cold start is <5ms; this is a feature, not a bug |
+
+#### WASM Admission Control
+
+The admission webhook (Phase 1) must validate WASM tool registrations:
+
+```go
+// operator/internal/webhook/agentdeployment_webhook.go (addition)
+// Validate that wasm-spin tools are on wasm-capable nodes
+func (w *AgentDeploymentWebhook) validateWASMTools(
+    ctx context.Context,
+    agent *edgev1.AgentDeployment,
+) error {
+    for _, binding := range agent.Spec.ToolBindings {
+        tool, err := w.getToolDefinition(ctx, binding.ToolName)
+        if err != nil {
+            return err
+        }
+        if tool.Runtime == "wasm-spin" {
+            // Check that the cluster has WASM-capable nodes
+            wasmNodes := &corev1.NodeList{}
+            if err := w.Client.List(ctx, wasmNodes,
+                client.MatchingLabels{"edgecore.io/wasm": "true"}); err != nil {
+                return err
+            }
+            if len(wasmNodes.Items) == 0 {
+                return fmt.Errorf("wasm-spin tool '%s' requires nodes labeled edgecore.io/wasm=true; none found", binding.ToolName)
+            }
+        }
+    }
+    return nil
+}
+```
+
+- [ ] `containerd-shim-spin` installed on WASM-capable nodes
+- [ ] `spin` RuntimeClass deployed
+- [ ] `json_schema_validator` WASM tool registered in CLIToolRegistry
+- [ ] WASM tool cold-starts in <5ms (verified by OTel span `tool.execution.duration_ms`)
+- [ ] WASM tool fails gracefully when attempting filesystem write (`PermissionDenied`)
+- [ ] Admission webhook rejects WASM tool bindings when no WASM-capable nodes exist
+- [ ] G7 (WASM stateless tool execution) closed per [SOTA Coverage Matrix](./07-sota-coverage-matrix.md)
+
+---
+
+## Phase 4 Roadblocks & Mitigations
+
+| Roadblock | Root Cause | Mitigation |
+|-----------|-----------|-----------|
+| **SPIFFE SVID rotation lag** | Cert rotation takes up to 30s in busy clusters | Set `mtls.auto_sni_check: false` during rotation window; SVIDs have 1-hour TTL with 30-min pre-rotation |
+| **Keycloak realm import fails** | Realm JSON schema differences across versions | Use `kcadm.sh import --realm-name edgecore` instead of full JSON import; validate schema against Keycloak version |
+| **DPoP replay attacks in high-latency links** | Clock skew between agent and resource server | DPoP nonce replay window = 60s; set `leeway: 30s` in Kagent DPoP validator config |
+| **Token Exchange latency** | TES on every multi-hop call adds latency | TES caches exchanged tokens for `(TTL - 60s)` duration; cache key = `{caller_sub}:{requested_scope}` |
+| **WASM: no WASM-capable nodes** | Fresh cluster has no containerd-shim-spin | Admission webhook returns clear error; WASM tools degrade gracefully to MicroVM if `spec.wasm.fallbackToMicroVM: true` |
+| **Vault unreachable during ESO sync** | Vault maintenance window | ESO has `refreshInterval: 1h` and local cache; agent continues with last-known-good secrets for up to 2h |
+| **A2A PKCE state parameter replay** | PKCE state token reused | Kagent stores seen state values in Redis with 5-min TTL; second use returns 400 |
+
 ## Phase 4 Success Criteria
 
 All of the following must be true before Phase 5 begins:
@@ -507,6 +742,10 @@ All of the following must be true before Phase 5 begins:
 - [ ] `DelegatedCredential` objects created for every active delegation
 - [ ] No raw API keys in any pod environment (`kubectl get pods -o yaml | grep -i api_key` finds nothing)
 - [ ] ESO-managed secrets auto-rotate within 1 hour of Vault update
+- [ ] DPoP proof validated by Kagent for agents with `spec.identity.dpop: true`
+- [ ] WASM tool cold-starts in <5ms (OTel span `tool.execution.duration_ms` verified)
+- [ ] WASM admission webhook blocks bindings when no WASM-capable nodes present
+- [ ] G7 (WASM/Spin stateless tools) closed per [SOTA Coverage Matrix](./07-sota-coverage-matrix.md)
 
 ---
 

@@ -495,7 +495,303 @@ spec:
 
 ---
 
-## Phase 6 Success Criteria (Final Platform Checklist)
+## Step 6.7 — Agent Health Scoring
+
+**Why a composite health score?** Individual metrics (error rate, eval score, latency) are visible in separate panels but operators need a single number per agent to answer: "Is this agent healthy right now?" SOTA §4 lists agent scoring as ❌ TBD. This step closes that gap. See [Observability § Agent Scoring](../docs/09-observability/01-observability.md) and [SOTA Coverage Matrix](./07-sota-coverage-matrix.md).
+
+**Composite Health Score formula:**
+
+```
+health_score = 
+  (eval_score     × 0.40)    # quality / correctness — highest weight
+  (1 - error_rate × 0.30)    # reliability — inverse of error rate
+  (latency_score  × 0.20)    # p99 vs SLO: latency_score = min(1, SLO_ms/p99_ms)
+  (cost_score     × 0.10)    # budget efficiency: cost_score = min(1, budget_limit/actual_cost)
+
+Range: 0.0 (critical) → 1.0 (perfect)
+Thresholds: < 0.5 = 🔴 critical | 0.5–0.75 = 🟡 warning | ≥ 0.75 = 🟢 healthy
+```
+
+```yaml
+# config/prometheus/agent-health-score.yaml
+# Recording rule: compute composite score from individual metrics
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: edgecore-agent-health
+  namespace: edgecore-system
+spec:
+  groups:
+    - name: edgecore.agent.health
+      interval: 30s
+      rules:
+        # Latency score: 1.0 when p99 < SLO, degrades linearly above SLO
+        - record: edgecore:agent:latency_score
+          expr: |
+            clamp_max(
+              (edgecore_agent_slo_ms / edgecore_agent_request_duration_milliseconds{quantile="0.99"}),
+              1.0
+            )
+
+        # Cost score: 1.0 when under budget, degrades linearly above budget
+        - record: edgecore:agent:cost_score
+          expr: |
+            clamp_max(
+              (edgecore_agent_monthly_budget_usd / edgecore_agent_llm_cost_usd_total),
+              1.0
+            )
+
+        # Composite health score
+        - record: edgecore:agent:health_score
+          expr: |
+            (edgecore_agent_eval_score * 0.40)
+            + ((1 - rate(edgecore_agent_request_errors_total[5m])) * 0.30)
+            + (edgecore:agent:latency_score * 0.20)
+            + (edgecore:agent:cost_score * 0.10)
+```
+
+```go
+// operator: expose health score in AgentDeployment.Status
+type AgentDeploymentStatus struct {
+    // HealthScore is a composite 0.0–1.0 score updated every 30s from Mimir.
+    // Values: < 0.5 = critical, 0.5–0.75 = warning, >= 0.75 = healthy.
+    // +kubebuilder:validation:Minimum=0.0
+    // +kubebuilder:validation:Maximum=1.0
+    HealthScore float64 `json:"healthScore,omitempty"`
+
+    // HealthReason is a human-readable explanation of the health score.
+    // Example: "eval_score=0.92, error_rate=0.02, p99=450ms (SLO 500ms), cost=0.85x budget"
+    HealthReason string `json:"healthReason,omitempty"`
+}
+```
+
+```bash
+# Grafana panel (JSON excerpt) for health score heatmap
+# Color bands: red < 0.5, yellow 0.5-0.75, green >= 0.75
+# Panel type: stat or gauge per agent, sorted by score ascending (worst first)
+
+# CLI: quickly see agent health
+kubectl get agentdeployments -A -o custom-columns=\
+  NAME:.metadata.name,\
+  NAMESPACE:.metadata.namespace,\
+  HEALTH:.status.healthScore,\
+  REASON:.status.healthReason
+```
+
+- [ ] `PrometheusRule` for `edgecore:agent:health_score` deployed
+- [ ] `AgentDeployment.status.healthScore` field populated by operator status sync
+- [ ] Grafana health score panel shows per-agent score with color thresholds
+- [ ] Alert fires when `edgecore:agent:health_score < 0.5` for > 5 minutes
+
+---
+
+## Step 6.8 — Cost Center / Per-Team Budget Tracking
+
+**Why per-team budgets?** In multi-tenant EdgeCore deployments, different teams (engineering, finance, customer success) run different agents but share the same LiteLLM gateway. Without budget tracking, one runaway agent can exhaust the entire LLM API budget. SOTA §4 lists cost center as ❌ TBD. This step closes that gap.
+
+**Mechanism:** LiteLLM logs spend per `model + api_key + tag`. The operator labels each agent's LiteLLM virtual key with `edgecore_team` and `edgecore_cost_center` tags. OTel Collector scrapes the LiteLLM `/metrics` endpoint and forwards to Mimir. Grafana cost dashboard shows spend by team.
+
+```go
+// operator/api/v1/agentdeployment_types.go (addition)
+type AgentBillingSpec struct {
+    // Team is the team that owns this agent (used for cost attribution).
+    // Maps to LiteLLM tag `edgecore_team`.
+    Team string `json:"team,omitempty"`
+
+    // CostCenter is the budget code for this agent.
+    // Maps to LiteLLM tag `edgecore_cost_center`.
+    CostCenter string `json:"costCenter,omitempty"`
+
+    // MaxMonthlyBudgetUSD is the monthly LLM spend cap for this agent.
+    // When reached, the agent's LiteLLM virtual key is soft-suspended.
+    // Value 0 means no budget cap.
+    // +kubebuilder:default=0
+    MaxMonthlyBudgetUSD float64 `json:"maxMonthlyBudgetUSD,omitempty"`
+}
+```
+
+```yaml
+# ModelCatalogEntry: set per-model cost cap
+apiVersion: edgecore.io/v1
+kind: ModelCatalogEntry
+metadata:
+  name: gpt-4o
+spec:
+  provider: openai
+  model: gpt-4o
+  maxMonthlyBudgetUSD: 500.0    # per-model budget cap across all agents
+  costPerInputToken: 0.0000025   # for cost projection calculations
+  costPerOutputToken: 0.0000100
+```
+
+```yaml
+# Example: agent with team + budget
+apiVersion: edgecore.io/v1
+kind: AgentDeployment
+metadata:
+  name: finance-summarizer
+  namespace: agents
+spec:
+  billing:
+    team: "finance"
+    costCenter: "CC-2024-FIN"
+    maxMonthlyBudgetUSD: 150.0   # suspend when $150/month reached
+```
+
+```yaml
+# config/prometheus/cost-alerts.yaml
+# Alert when 80% of monthly budget consumed by day 20
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: edgecore-cost-budget
+  namespace: edgecore-system
+spec:
+  groups:
+    - name: edgecore.cost
+      rules:
+        - alert: AgentApproachingBudget
+          expr: |
+            (edgecore_agent_llm_cost_usd_month_to_date
+             / edgecore_agent_monthly_budget_usd) > 0.80
+          for: 1h
+          annotations:
+            summary: "Agent {{ $labels.agent_name }} is at {{ $value | humanizePercentage }} of budget"
+            runbook: "https://docs.edgecore.io/runbooks/cost-budget"
+
+        - alert: AgentBudgetExceeded
+          expr: |
+            edgecore_agent_llm_cost_usd_month_to_date
+            > edgecore_agent_monthly_budget_usd
+          for: 5m
+          annotations:
+            summary: "Agent {{ $labels.agent_name }} exceeded monthly budget — key will be suspended"
+```
+
+```bash
+# Monthly cost report API (served by the EdgeCore REST API)
+GET /api/v1/billing/report?month=2026-05&groupBy=team
+# → { "teams": { "finance": {"agents": 3, "usd": 94.50}, "eng": {"agents": 12, "usd": 387.20} } }
+
+# CLI usage
+edgecore billing report --month 2026-05 --group-by team
+edgecore billing report --month 2026-05 --group-by cost-center --format csv
+```
+
+- [ ] `spec.billing.team`, `spec.billing.costCenter`, `spec.billing.maxMonthlyBudgetUSD` fields added
+- [ ] Operator tags LiteLLM virtual key with `edgecore_team` + `edgecore_cost_center`
+- [ ] `AgentApproachingBudget` alert fires at 80% consumption
+- [ ] `AgentBudgetExceeded` alert fires + LiteLLM key suspended on 100% consumption
+- [ ] Grafana cost dashboard shows spend by team and cost center
+- [ ] Monthly billing report API returns JSON grouped by team/cost center
+
+---
+
+## Step 6.9 — Rewind Sessions (Time-Travel Debug)
+
+**Why session rewind?** LangGraph Platform offers time-travel debugging: replay any agent session from any turn to reproduce bugs or test counterfactuals. EdgeCore adapts this via Dapr state versioning + MicroVM checkpoint snapshots (Step 5.5). The result: `edgecore sessions rewind` restores the full agent state to a specific turn. See [SOTA Coverage Matrix § ADK 2.0](./07-sota-coverage-matrix.md) and [Memory & State](../docs/07-memory-and-state/01-memory-and-state.md).
+
+**Architecture:** Every Dapr state write is appended to a session log bucket in MinIO (`edgecore-sessions/<session-id>/turns/<turn-N>.json`). The `rewind` command:
+1. Finds the nearest MicroVM snapshot at or before turn N
+2. Restores the snapshot (MicroVM process state)
+3. Replays Dapr state writes up to turn N (conversation state)
+4. Returns the agent to the exact state it was in after turn N
+
+```yaml
+# Session state is stored in MinIO with this key structure:
+# edgecore-sessions/{session-id}/turns/{turn:04d}.json  ← Dapr state delta per turn
+# edgecore-snapshots/{session-id}/snap-{turn:04d}.bin   ← MicroVM snapshot (if resumable=true)
+```
+
+```go
+// Session turn logging (Dapr state middleware extension)
+// Every agent state PUT is wrapped with turn metadata
+type SessionTurnEntry struct {
+    SessionID string          `json:"session_id"`
+    Turn      int             `json:"turn"`
+    Timestamp time.Time       `json:"ts"`
+    StateDelta map[string]any `json:"state_delta"`  // only the changed keys
+    Messages  []ChatMessage   `json:"messages"`     // messages added this turn
+    TokensIn  int             `json:"tokens_in"`
+    TokensOut int             `json:"tokens_out"`
+    CostUSD   float64         `json:"cost_usd"`
+}
+```
+
+```bash
+# CLI: rewind to turn 3 (replay from there)
+edgecore sessions rewind \
+  --session ecf-42ab-sessions-abc123 \
+  --to-turn 3
+
+# Output:
+# → Restoring MicroVM snapshot from turn 3... done (44ms)
+# → Replaying Dapr state to turn 3... done (12ms)
+# → Agent is now at turn 3. Ready to replay or branch.
+# → Session URL: https://platform.example.com/sessions/ecf-42ab.../turns/3
+
+# List session turns (time-travel map)
+edgecore sessions turns --session ecf-42ab-sessions-abc123
+# → turn=1  ts=...  tokens_in=245  tokens_out=512  cost=$0.0032
+# → turn=2  ts=...  tokens_in=320  tokens_out=890  cost=$0.0051
+# → turn=3  ts=...  tokens_in=410  tokens_out=1201 cost=$0.0072  ← snapshot available
+```
+
+```go
+// operator/internal/sessions/rewind.go (conceptual)
+// RewindSession restores agent to state at specified turn
+func RewindSession(
+    ctx context.Context,
+    sessionID string,
+    targetTurn int,
+    snapshotStore SnapshotStore,
+    stateStore StateStore,
+) (*AgentSessionState, error) {
+    // 1. Find nearest snapshot at or before targetTurn
+    nearestSnap, err := snapshotStore.FindNearest(ctx, sessionID, targetTurn)
+    if err != nil {
+        return nil, fmt.Errorf("no snapshot found near turn %d: %w", targetTurn, err)
+    }
+
+    // 2. Restore MicroVM snapshot
+    if err := snapshotStore.Restore(ctx, nearestSnap); err != nil {
+        return nil, fmt.Errorf("snapshot restore failed: %w", err)
+    }
+
+    // 3. Replay Dapr state deltas from nearestSnap.Turn → targetTurn
+    for turn := nearestSnap.Turn + 1; turn <= targetTurn; turn++ {
+        delta, err := stateStore.LoadTurnDelta(ctx, sessionID, turn)
+        if err != nil {
+            continue // no delta at this turn (turn had no state change)
+        }
+        if err := stateStore.Apply(ctx, sessionID, delta); err != nil {
+            return nil, fmt.Errorf("replay failed at turn %d: %w", turn, err)
+        }
+    }
+
+    return stateStore.LoadFull(ctx, sessionID)
+}
+```
+
+- [ ] Session turn entries written to MinIO (`edgecore-sessions/`) on every Dapr state PUT
+- [ ] `edgecore sessions turns` lists all turns with token counts and cost
+- [ ] `edgecore sessions rewind --to-turn N` restores agent to turn N state
+- [ ] Rewind works end-to-end (snapshot restore + Dapr replay) for resumable agents
+- [ ] Non-resumable agents: rewind available via Dapr state replay only (no MicroVM snapshot)
+- [ ] Sessions older than retention period (default 30 days) auto-archived to cold storage
+
+---
+
+## Phase 6 Roadblocks & Mitigations
+
+| Roadblock | Root Cause | Mitigation |
+|-----------|-----------|-----------|
+| **Mimir retention costs** | Long-term metric storage expensive at scale | Set 90-day retention for raw metrics; 1-year for recording rule aggregates; archive to S3 cold storage via Thanos |
+| **Agent health score divergence** | Weights (0.40/0.30/0.20/0.10) may not fit all workloads | Expose `spec.observability.healthScoreWeights` per AgentDeployment; defaults work for general use |
+| **LiteLLM budget soft-suspend confusion** | Agent fails silently when budget exceeded | Add `status.billingState: suspended` to AgentDeployment; Grafana alert + kubectl event |
+| **Rewind replay divergence** | LLM calls return different results on replay | Rewind is for state inspection, not exact replay; document that LLM non-determinism applies |
+| **Session log storage growth** | Every turn writes to MinIO | Default retention 30 days; older sessions compressed with zstd; CLI warns when session log > 1GB |
+| **A2A fan-out trace correlation** | Child agent spans lose parent trace context | OTel W3C trace context propagated in A2A `metadata.traceContext` field; verify in Tempo |
 
 All of the following must be true to declare EdgeCore production-ready:
 
@@ -509,6 +805,13 @@ All of the following must be true to declare EdgeCore production-ready:
 - [ ] `AgentEvalJob` runs on every `AgentDeployment` change (CI trigger)
 - [ ] Eval regression alert fires when score drops > 5%
 - [ ] Agent with score < threshold blocked from prod namespace
+
+### Agent Health & Cost
+- [ ] `edgecore:agent:health_score` recording rule computed for all agents every 30s
+- [ ] Health score visible per-agent in Grafana with color thresholds (red/yellow/green)
+- [ ] `AgentApproachingBudget` alert fires at 80% of `spec.billing.maxMonthlyBudgetUSD`
+- [ ] Monthly billing report API returns spend grouped by team and cost center
+- [ ] Session rewind: `edgecore sessions rewind --to-turn N` restores agent to turn N
 
 ### Multi-Agent
 - [ ] Sequential A→B→C chain executes with TES scope narrowing
@@ -533,7 +836,7 @@ All of the following must be true to declare EdgeCore production-ready:
 | G4 | Context Compression | Phase 2 | Compression triggers at 80% token threshold |
 | G5 | Agent Evaluation Pipeline | Phase 3 | AgentEvalJob passes/fails with score |
 | G6 | Multi-Modal Input | Phase 3 | Voice → text, image → description verified |
-| G7 | CLI Tool Governance | Phase 3 | CLIToolBinding injects tools; OPA governs all |
+| G7 | WASM/Spin Stateless Tools | Phase 4 | WASM tool cold-starts <5ms; OPA governs; CLI tool governance (Phase 3) is a separate Step 3.3 |
 
 ---
 

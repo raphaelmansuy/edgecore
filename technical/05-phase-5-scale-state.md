@@ -395,6 +395,231 @@ spec:
 
 ---
 
+## Step 5.5 — Resume Agents: Checkpoint + Restore Pattern
+
+**Why Resume Agents?** ADK 2.0 introduces "Resume Agents" — long-running tasks that can be checkpointed and restored after an interruption (network partition, node preemption, budget pause). EdgeCore adapts this via MicroVM snapshot + Dapr state: the agent's process state (MicroVM) and conversation state (Dapr) are both preserved. See [SOTA Coverage Matrix § 3](./07-sota-coverage-matrix.md).
+
+**Design:** Agents with `spec.resumable: true` have their MicroVM snapshot written to MinIO on each conversation turn. If the pod is evicted or crashes, KEDA triggers a restart; the operator restores the latest snapshot and merges it with the latest Dapr state. The agent resumes from the last checkpoint, not from cold start.
+
+```go
+// operator/api/v1/agentdeployment_types.go (addition)
+type AgentDeploymentSpec struct {
+    // Resumable enables checkpoint-and-restore for long-running agents.
+    // When true: operator snapshots MicroVM after each turn; restores on restart.
+    // Trade-off: adds ~200ms per turn for snapshot write; improves restart from 300ms to <50ms.
+    // Use for: agents with sessions > 10 minutes or high restart cost.
+    // +kubebuilder:default=false
+    Resumable bool `json:"resumable,omitempty"`
+
+    // CheckpointRetention is the number of checkpoints to retain per session.
+    // Older checkpoints are deleted automatically.
+    // +kubebuilder:default=3
+    CheckpointRetention int `json:"checkpointRetention,omitempty"`
+}
+```
+
+```go
+// operator/internal/controller/agentdeployment_controller.go (addition)
+// When spec.resumable=true, reconciler adds a CheckpointSidecar container
+func (r *AgentDeploymentReconciler) addCheckpointSidecar(
+    deployment *appsv1.Deployment,
+    agent *edgev1.AgentDeployment,
+) {
+    if !agent.Spec.Resumable {
+        return
+    }
+    // Checkpoint sidecar: listens on unix socket for CHECKPOINT/RESTORE commands
+    // Triggered by the main agent container after each conversation turn.
+    checkpointContainer := corev1.Container{
+        Name:  "checkpoint-sidecar",
+        Image: "ghcr.io/edgecore-io/checkpoint-sidecar:0.1.0",
+        Env: []corev1.EnvVar{
+            {Name: "CHECKPOINT_BUCKET", Value: "edgecore-snapshots"},
+            {Name: "SESSION_ID", ValueFrom: fieldRef("metadata.name")},
+            {Name: "AGENT_NAME", Value: agent.Name},
+            {Name: "RETENTION", Value: strconv.Itoa(agent.Spec.CheckpointRetention)},
+        },
+        VolumeMounts: []corev1.VolumeMount{
+            {Name: "checkpoint-socket", MountPath: "/var/run/checkpoint"},
+        },
+    }
+    deployment.Spec.Template.Spec.Containers = append(
+        deployment.Spec.Template.Spec.Containers,
+        checkpointContainer,
+    )
+}
+```
+
+```python
+# Agent SDK helper: call checkpoint sidecar after each turn
+# Works for ADK, LangGraph, CrewAI, or any other framework.
+import socket, json, os
+
+CHECKPOINT_SOCKET = os.environ.get("CHECKPOINT_SOCKET", "/var/run/checkpoint/checkpoint.sock")
+
+def checkpoint_after_turn(session_id: str, turn_number: int) -> None:
+    """
+    Signal the checkpoint sidecar to snapshot the MicroVM state.
+    Called by the agent framework after each conversation turn (when resumable=true).
+    ADK 2.0 Resume Agents equivalent: platform handles the actual snapshot.
+    """
+    if not os.path.exists(CHECKPOINT_SOCKET):
+        return    # checkpoint sidecar not present; no-op
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.connect(CHECKPOINT_SOCKET)
+        sock.sendall(json.dumps({
+            "command": "checkpoint",
+            "session_id": session_id,
+            "turn": turn_number,
+        }).encode())
+        response = json.loads(sock.recv(1024).decode())
+
+    if not response.get("success"):
+        # Checkpoint failure is non-fatal — log but continue
+        # OTel span emitted by sidecar with error details
+        pass
+```
+
+```bash
+# CLI: manually rewind to a specific checkpoint (for debugging)
+edgecore sessions rewind --session <session-id> --turn 3
+# → Restores MicroVM snapshot from turn 3 + Dapr state from turn 3
+
+# List available checkpoints for a session
+edgecore sessions checkpoints --session <session-id>
+# → turn=1  ts=2026-05-01T10:00:00Z  size=48MB
+# → turn=3  ts=2026-05-01T10:05:00Z  size=51MB  ← latest
+```
+
+- [ ] `spec.resumable` field added to AgentDeploymentSpec CRD
+- [ ] Checkpoint sidecar added to resumable agent pods
+- [ ] Agent calls `checkpoint_after_turn()` in SDK helper after each turn
+- [ ] Checkpoint stored in MinIO `edgecore-snapshots` bucket
+- [ ] Pod eviction + restart restores from latest checkpoint (not cold start)
+- [ ] `edgecore sessions checkpoints` CLI lists available checkpoints
+- [ ] `edgecore sessions rewind --turn N` restores to turn N
+
+---
+
+## Step 5.6 — GPU Passthrough (BYOA vLLM Agents)
+
+**Why GPU?** BYOA agents that run local LLMs (vLLM, Ollama, LM Studio backend) need GPU access. SOTA assessment marks GPU as `⚠️ partial`. Phase 5 adds the node labeling, device plugin, and RuntimeClass configuration. Full production GPU support (vGPU sharing, multi-GPU) is deferred to Phase 6+. See [SOTA Coverage Matrix § 2](./07-sota-coverage-matrix.md).
+
+> **⚠️ Limitation**: Kata+Firecracker (MicroVM isolation) does NOT support GPU passthrough in the standard configuration. GPU access currently requires:
+> 1. A non-Kata RuntimeClass (`runc`) for BYOA GPU agents, OR
+> 2. Kata vGPU experimental support (not yet stable as of 2026-05)
+>
+> **Decision**: GPU agents run with `runtimeClassName: runc` in Phase 5 (reduced isolation). Kata+GPU (`kata-gpu` RuntimeClass) is tracked for Phase 6 when Kata vGPU matures.
+
+```bash
+# Install NVIDIA device plugin (node prerequisite: NVIDIA drivers installed)
+helm repo add nvdp https://nvidia.github.io/k8s-device-plugin
+helm upgrade --install nvdp nvdp/nvidia-device-plugin \
+  --namespace kube-system \
+  --set failOnInitError=false
+
+# Label GPU-capable nodes
+kubectl label node gpu-node-1 edgecore.io/gpu=true
+kubectl label node gpu-node-1 nvidia.com/gpu.present=true
+```
+
+```yaml
+# config/runtime/kata-gpu-runtimeclass.yaml
+# Phase 5: GPU agents use runc (not Kata) for full driver access.
+# Future: kata-gpu RuntimeClass when Kata vGPU is stable.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: agent-gpu    # GPU-capable agents use this RuntimeClass
+handler: runc        # runc for now; upgrade to kata-gpu in Phase 6+
+scheduling:
+  nodeSelector:
+    edgecore.io/gpu: "true"
+```
+
+```go
+// operator/api/v1/agentdeployment_types.go (addition)
+type AgentResourcesSpec struct {
+    // GPU enables GPU access for BYOA agents running local LLMs.
+    // Sets runtimeClassName to agent-gpu and requests nvidia.com/gpu resources.
+    // ⚠️ GPU agents run as runc (not Kata MicroVM) in Phase 5 — reduced isolation.
+    // +kubebuilder:default=false
+    GPU bool `json:"gpu,omitempty"`
+
+    // GPUCount is the number of GPUs to allocate (default: 1)
+    // +kubebuilder:default=1
+    GPUCount int `json:"gpuCount,omitempty"`
+}
+```
+
+```go
+// operator: set runtimeClassName and GPU resource when spec.resources.gpu=true
+func (r *AgentDeploymentReconciler) buildGPUDeployment(
+    agent *edgev1.AgentDeployment,
+    deployment *appsv1.Deployment,
+) {
+    if !agent.Spec.Resources.GPU {
+        return
+    }
+    // ⚠️ Override RuntimeClass from kata to runc for GPU access
+    runcRuntime := "agent-gpu"
+    deployment.Spec.Template.Spec.RuntimeClassName = &runcRuntime
+
+    // Add GPU resource request/limit
+    gpuResource := corev1.ResourceList{
+        "nvidia.com/gpu": *resource.NewQuantity(
+            int64(agent.Spec.Resources.GPUCount), resource.DecimalSI,
+        ),
+    }
+    for i := range deployment.Spec.Template.Spec.Containers {
+        if deployment.Spec.Template.Spec.Containers[i].Name == "agent" {
+            deployment.Spec.Template.Spec.Containers[i].Resources.Limits = gpuResource
+            break
+        }
+    }
+}
+```
+
+```yaml
+# Example: BYOA vLLM agent with GPU access
+apiVersion: edgecore.io/v1
+kind: AgentDeployment
+metadata:
+  name: local-llm-agent
+  namespace: agents
+  annotations:
+    edgecore.io/byoa: "true"
+spec:
+  image: "ghcr.io/myorg/vllm-agent:0.3.0"
+  resources:
+    gpu: true
+    gpuCount: 1
+  # ⚠️ GPU isolation warning: this agent runs as runc, not MicroVM.
+  # Ensure image is verified (Cosign + Trivy) before enabling GPU.
+```
+
+- [ ] NVIDIA device plugin deployed in kube-system
+- [ ] GPU node labeled `edgecore.io/gpu=true`
+- [ ] `agent-gpu` RuntimeClass deployed with `handler: runc`
+- [ ] `spec.resources.gpu: true` sets runtimeClassName to `agent-gpu`
+- [ ] GPU resource requests/limits set to `nvidia.com/gpu: 1`
+- [ ] Test: BYOA vLLM agent starts and `nvidia-smi` succeeds inside pod
+- [ ] Admission webhook emits WARNING when GPU agent uses runc (not Kata)
+
+---
+
+## Phase 5 Roadblocks & Mitigations
+
+| Roadblock | Root Cause | Mitigation |
+|-----------|-----------|-----------|
+| **MicroVM snapshot stale after image update** | Snapshot captures old process state; code upgraded | CronJob compares snapshot timestamp vs. image digest; invalidates stale snapshot; forces cold start |
+| **JuiceFS mount fails on agent wake** | MinIO unreachable during JuiceFS cache miss | `initContainer` waits for JuiceFS mount readiness; timeout → pod fails → KEDA retries with backoff |
+| **Checkpoint sidecar adds latency per turn** | S3 write latency (~80–200ms) | Async checkpoint: agent continues immediately; sidecar writes in background; next turn waits if previous checkpoint incomplete |
+| **GPU: Kata+FC vGPU not stable** | Kata GPU passthrough requires VFIO, not yet production | runc RuntimeClass for GPU agents; note reduced isolation; upgrade to Kata vGPU when v3.x+ is stable |
+| **BYOA CRITICAL CVE found mid-runtime** | Image scanned at admission, not continuously | Continuous scan CronJob (every 6h); `AgentDeployment.status.vulnerabilities` updated; Grafana alert → operator evicts pod |
+| **Cosign verification fails for custom registries** | Registry does not support OCI referrers API | Allow `cosign.enabled: false` per BYOA with explicit operator override + audit log entry |
+
 ## Phase 5 Success Criteria
 
 All of the following must be true before Phase 6 begins:
@@ -408,6 +633,10 @@ All of the following must be true before Phase 6 begins:
 - [ ] BYOA agent starts with third-party image (cosign verified)
 - [ ] BYOA agent receives platform sidecars (Dapr, OTel, token-refresher)
 - [ ] BYOA image with HIGH vulnerability rejected at admission
+- [ ] `spec.resumable: true` agent checkpoints after each turn (MinIO `edgecore-snapshots`)
+- [ ] Evicted resumable agent restores from checkpoint in <50ms (not 300ms cold start)
+- [ ] `edgecore sessions rewind --turn N` restores agent to specified turn checkpoint
+- [ ] GPU BYOA agent starts and `nvidia-smi` succeeds inside pod
 
 ---
 

@@ -38,9 +38,12 @@ WITHOUT PHASE 3              WITH PHASE 3
 
 | ID | Gap | Solution |
 |----|-----|---------|
-| G5 | No evaluation pipeline | `AgentEvalJob` CRD + Braintrust/PromptFoo backends |
-| G6 | No multi-modal input | Streaming media router + multimodal agent CRD extension |
-| G7 | No CLI tool governance | `CLIToolRegistry` + `CLIToolBinding` CRDs |
+| G5 | No evaluation pipeline | `AgentEvalJob` CRD + Braintrust/PromptFoo/Phoenix backends |
+| G6 | No multi-modal input | Streaming media router + Istio WebSocket + multimodal agent CRD extension |
+| G7 | No WASM / Spin stateless tools | **Implemented in Phase 4 Step 4.5.** Phase 3 lays the prerequisite: `CLIToolRegistry` with `runtime: wasm-spin` field ready to receive Phase 4 WASM tools. |
+| — | No CLI tool governance (G3 extension) | `CLIToolRegistry` + `CLIToolBinding` CRDs extend OPA governance to shell/binary tools |
+
+> **⚠️ G7 Note:** The SOTA assessment defines G7 as WASM/Spin stateless tool execution, NOT CLI tool governance. CLI tool governance closes an extension of G3 (tool security). The full WASM G7 implementation is in [Phase 4 Step 4.5](./04-phase-4-identity.md). Phase 3's CLIToolRegistry pre-registers the `runtime: wasm-spin` type so the Phase 4 WASM tool support slot is reserved.
 
 ---
 
@@ -94,15 +97,25 @@ WITHOUT PHASE 3              WITH PHASE 3
 **Why not build a custom gateway?** Kagent is Apache 2.0, maintained by CNCF, and implements both MCP and A2A. A custom gateway would require implementing protocol parsers for both specs — 2+ months of work that Kagent has already done.
 
 ```bash
-# Install Kagent
+# Install Kagent v0.9+
+# VERSION NOTE: v0.9.0 stable (SOTA May 2026) adds:
+#   - bwrap sandbox: user-namespace isolation for MCP tool executors
+#   - OIDC proxy auth: agent identity forwarded to upstream tools
+#   - Token exchange for model auth: replaces hardcoded LLM API keys in routes
+#   - SAP AI Core provider, golang-migrate DB schema management
+# Ref: https://github.com/kagent-dev/kagent/releases/tag/v0.9.0
 helm repo add kagent https://kagent-dev.github.io/kagent/helm/charts/
 helm repo update
 
 helm upgrade --install kagent kagent/kagent \
   --namespace edgecore-system \
+  --version 0.9.x \
   --set replicaCount=2 \
   --set opa.enabled=true \
   --set opa.policySource=configmap \
+  --set sandbox.bwrap.enabled=true \
+  --set auth.oidcProxy.enabled=true \
+  --set auth.tokenExchange.enabled=true \
   --wait
 ```
 
@@ -117,8 +130,24 @@ metadata:
   namespace: edgecore-system
 spec:
   protocol: mcp
+  # MCP spec date `2025-11-25` (latest stable, Linux Foundation).
+  # New in 2025-11-25: Tasks API (long-running async tasks),
+  #   icons metadata for tool discovery, OIDC Discovery for auth,
+  #   incremental OAuth scope consent. All backwards-compatible.
+  # NOTE: MCP uses date-based version strings, not semver.
   mcpVersion: "2025-11-25"
+  # A2A v1.0.0 (Linux Foundation, 2026-03-12).
+  # Key additions: PKCE + device code flows, mTLS in SecuritySchemes,
+  # LF proto package prefix (breaking for generated clients — regenerate stubs).
   a2aVersion: "1.0"
+  a2aConfig:
+    # Enable PKCE for A2A agent-to-agent auth flows
+    pkce:
+      enabled: true
+    # mTLS in SecuritySchemes: Kagent presents SPIFFE SVID to upstream A2A agents
+    mtls:
+      enabled: true
+      spiffeSocketPath: /var/run/spire/sockets/agent.sock
   # Route to agents by namespace + name
   upstreamSelector:
     namespaceSelector:
@@ -240,21 +269,47 @@ type CLIToolDefinition struct {
     // Description describes what the tool does (used in LLM tool schema)
     Description string `json:"description"`
 
-    // Image is the OCI image containing the tool binary
-    // WHY OCI image: tools are hermetically packaged with all deps;
-    // no dependency drift between environments
-    Image string `json:"image"`
+    // Runtime selects the execution environment for this tool.
+    // shell: run Command in an OCI image (default)
+    // openapi: auto-generate tool from OpenAPI spec (no image needed)
+    // wasm-spin: WASM/Spin stateless sandbox (Phase 4 implements this)
+    // +kubebuilder:validation:Enum=shell;openapi;wasm-spin
+    // +kubebuilder:default=shell
+    Runtime string `json:"runtime,omitempty"`
 
-    // Command is the entrypoint command within the image
-    Command []string `json:"command"`
+    // Image is the OCI image containing the tool binary (runtime: shell only)
+    Image string `json:"image,omitempty"`
+
+    // Command is the entrypoint command within the image (runtime: shell only)
+    Command []string `json:"command,omitempty"`
+
+    // OpenAPISpec configures the tool from an OpenAPI 3.x specification (runtime: openapi)
+    // WHY: ADK 2.0 introduces native OpenAPI tool support. EdgeCore exposes this
+    // via CLIToolRegistry so any framework can use REST APIs as first-class tools.
+    OpenAPISpec *OpenAPIToolSpec `json:"openApiSpec,omitempty"`
 
     // Schema is the JSON Schema for the tool's input parameters
     // Agents receive this schema in their tool list (MCP ToolInfo)
-    Schema *runtime.RawExtension `json:"schema"`
+    Schema *runtime.RawExtension `json:"schema,omitempty"`
 
     // SecurityContext restricts what the tool binary can do
-    // WHY: each tool runs as non-root read-only fs by default
     SecurityContext *corev1.SecurityContext `json:"securityContext,omitempty"`
+}
+
+type OpenAPIToolSpec struct {
+    // SpecURL is the URL of the OpenAPI 3.x spec (JSON or YAML)
+    // The platform fetches, validates, and caches the spec at deploy time.
+    SpecURL string `json:"specUrl"`
+
+    // OperationIDs is an allowlist of operation IDs to expose as tools.
+    // If empty, all operations are exposed.
+    OperationIDs []string `json:"operationIds,omitempty"`
+
+    // BaseURL overrides the server URL from the spec
+    BaseURL string `json:"baseUrl,omitempty"`
+
+    // AuthSecretRef references a Secret with `Authorization` or API key headers
+    AuthSecretRef *corev1.SecretKeySelector `json:"authSecretRef,omitempty"`
 }
 ```
 
@@ -329,6 +384,23 @@ spec:
             "required": ["resource"]
           }
 
+    # OpenAPI tool — native REST API from spec (ADK 2.0 equivalent feature)
+    # No image required: platform auto-generates the tool from the spec.
+    - name: weather_api
+      description: "Get current weather for a city via Weather API"
+      runtime: openapi
+      openApiSpec:
+        specUrl: "https://api.weatherapi.com/openapi.json"
+        operationIds: ["current.json"]   # expose only this operation
+        baseUrl: "https://api.weatherapi.com/v1"
+        authSecretRef:
+          name: weather-api-credentials
+          key: api-key
+
+    # WASM runtime slot — reserved for Phase 4 WASM/Spin implementation (G7)
+    # Phase 3 registers the type; Phase 4 adds the containerd-shim-spin runtime.
+    # runtime: wasm-spin    ← uncomment in Phase 4 Step 4.5
+
 ---
 # Bind tools to a specific coding agent
 apiVersion: edgecore.io/v1
@@ -348,11 +420,13 @@ spec:
       allowWrite: false
 ```
 
-- [ ] `CLIToolRegistry` CRD deployed
+- [ ] `CLIToolRegistry` CRD deployed with `runtime` field (shell / openapi / wasm-spin)
 - [ ] `CLIToolBinding` CRD deployed
 - [ ] Tools injected into agent pods as ephemeral containers
 - [ ] OPA policy updated to include tool names from registry
-- [ ] Test: coding agent can run `git_clone` via tool call
+- [ ] Test: coding agent can run `git_clone` via tool call (runtime: shell)
+- [ ] Test: `weather_api` tool auto-generated from OpenAPI spec (runtime: openapi)
+- [ ] `wasm-spin` runtime type reserved in CRD schema (implementation in Phase 4 Step 4.5)
 
 ---
 
@@ -374,9 +448,26 @@ type AgentEvalJobSpec struct {
     // Dataset references the eval dataset (S3 path or ConfigMap)
     Dataset EvalDatasetRef `json:"dataset"`
 
-    // Backend selects the eval engine
-    // +kubebuilder:validation:Enum=braintrust;promptfoo;custom
+    // Backend selects the eval engine.
+    // braintrust: Braintrust AI (hosted eval platform)
+    // promptfoo:  PromptFoo (open-source, self-hosted)
+    // phoenix:    Arize Phoenix (open-source, OTel-native)
+    // custom:     bring-your-own scorer via container image
+    // +kubebuilder:validation:Enum=braintrust;promptfoo;phoenix;custom
     Backend string `json:"backend"`
+
+    // EvalMode selects the evaluation methodology.
+    // golden-dataset:   compare against ground-truth expected outputs (default)
+    // llm-as-judge:     use an LLM to score responses (no ground truth needed)
+    // user-simulation:  run simulated multi-turn user conversations
+    // +kubebuilder:validation:Enum=golden-dataset;llm-as-judge;user-simulation
+    // +kubebuilder:default=golden-dataset
+    EvalMode string `json:"evalMode,omitempty"`
+
+    // UserSimulationConfig configures simulated user conversations (EvalMode: user-simulation)
+    // WHY: ADK 2.0 introduces User Simulation eval. EdgeCore adapts this for any framework.
+    // Roadblock mitigation: no human annotation needed for initial eval coverage.
+    UserSimulation *UserSimulationConfig `json:"userSimulation,omitempty"`
 
     // PassThreshold is the minimum score to pass (0.0–1.0)
     // +kubebuilder:validation:Minimum=0
@@ -386,6 +477,31 @@ type AgentEvalJobSpec struct {
     // PromoteOnPass: if true, operator moves agent to prod namespace on pass
     // +kubebuilder:default=false
     PromoteOnPass bool `json:"promoteOnPass,omitempty"`
+}
+
+type UserSimulationConfig struct {
+    // SimulatorModel is the LLM model used to simulate the user
+    // +kubebuilder:default="claude-sonnet-4"
+    SimulatorModel string `json:"simulatorModel"`
+
+    // Personas is a list of user personas to simulate
+    // Each persona gets `TurnsPerPersona` simulated turns with the agent
+    Personas []UserPersona `json:"personas"`
+
+    // TurnsPerPersona is the number of conversation turns per persona
+    // +kubebuilder:default=5
+    TurnsPerPersona int `json:"turnsPerPersona,omitempty"`
+
+    // SuccessCriteria is natural language goal (evaluated by LLM-as-judge)
+    // Example: "User achieves their stated goal within 5 turns"
+    SuccessCriteria string `json:"successCriteria"`
+}
+
+type UserPersona struct {
+    // Name is a label for this persona (e.g., "confused_new_user")
+    Name string `json:"name"`
+    // SystemPrompt instructs the simulator LLM to act as this persona
+    SystemPrompt string `json:"systemPrompt"`
 }
 
 type AgentEvalJobStatus struct {
@@ -414,6 +530,92 @@ spec:
   backend: braintrust
   passThreshold: "0.90"
   promoteOnPass: true    # automatically promote to agents-prod on pass
+
+---
+# Eval using LLM-as-judge (no ground truth dataset needed — start here)
+# SOTA Roadblock Mitigation: "Ground truth is expensive to create"
+# → Start with LLM-as-judge; graduate to golden dataset when you have real runs.
+apiVersion: edgecore.io/v1
+kind: AgentEvalJob
+metadata:
+  name: customer-support-agent-eval
+  namespace: agents-staging
+spec:
+  agentDeploymentRef:
+    name: customer-support-agent
+  dataset:
+    s3Ref:
+      bucket: edgecore-evals
+      key: datasets/customer-support/scenarios.jsonl
+  backend: phoenix            # Arize Phoenix: open-source, OTel-native
+  evalMode: llm-as-judge      # LLM evaluates quality, not exact match
+  passThreshold: "0.80"
+
+---
+# Eval using User Simulation (ADK 2.0 User Simulation equivalent, framework-agnostic)
+# Simulates real multi-turn conversations with different user personas.
+# No dataset needed: the simulator LLM generates the user turns dynamically.
+apiVersion: edgecore.io/v1
+kind: AgentEvalJob
+metadata:
+  name: booking-agent-user-sim
+  namespace: agents-staging
+spec:
+  agentDeploymentRef:
+    name: booking-agent
+  dataset:
+    inline: '[]'              # empty dataset; user simulation generates its own inputs
+  backend: promptfoo
+  evalMode: user-simulation
+  userSimulation:
+    simulatorModel: "claude-sonnet-4"
+    turnsPerPersona: 8
+    successCriteria: "User successfully books a reservation within 5 turns"
+    personas:
+      - name: "tech_savvy_user"
+        systemPrompt: "You are a tech-savvy user who knows exactly what you want and asks precise questions."
+      - name: "confused_new_user"
+        systemPrompt: "You are a first-time user, unsure about the process, and ask vague follow-up questions."
+      - name: "impatient_user"
+        systemPrompt: "You are in a hurry and get frustrated if the agent asks too many clarifying questions."
+  passThreshold: "0.75"
+```
+
+#### Eval Ramp Strategy: Starting Without Ground Truth
+
+> **⚠️ Roadblock Mitigation** ([SOTA § 8](../docs/00-sota-assessment/01-sota-assessment.md)): Creating ground-truth eval datasets requires annotators and time. The graduated approach:
+
+```
+Phase 3.3a: LLM-as-judge (start immediately, no dataset)
+            backend: phoenix or braintrust
+            evalMode: llm-as-judge
+            → Quick coverage; may have false positives
+
+Phase 3.3b: User simulation (parallel track, auto-generated)
+            evalMode: user-simulation
+            → Tests multi-turn quality without human annotation
+
+Phase 3.3c: Golden dataset (6+ months in, from accumulated runs)
+            evalMode: golden-dataset
+            → Highest confidence; requires 50+ validated examples per task
+
+All three run in the same AgentEvalJob CRD — no code changes, just spec changes.
+```
+
+#### Eval Backend Configuration
+
+```yaml
+# Phoenix (Arize Phoenix — open-source, OTel-native, self-hosted)
+# WHY Phoenix as alternative to Braintrust: 100% open-source, no API key,
+# integrates directly with OTel trace data that EdgeCore already emits.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: phoenix-config
+  namespace: edgecore-system
+stringData:
+  endpoint: "http://phoenix.edgecore-system.svc.cluster.local:6006"
+  # No API key for self-hosted Phoenix
 ```
 
 ```yaml
@@ -459,9 +661,12 @@ func (r *AgentEvalJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 }
 ```
 
-- [ ] `AgentEvalJob` CRD deployed
+- [ ] `AgentEvalJob` CRD deployed with `backend`, `evalMode`, `userSimulation` fields
 - [ ] Braintrust credentials secret created
-- [ ] Test eval job runs against sample dataset
+- [ ] Phoenix deployed in-cluster (self-hosted, OTel-native)
+- [ ] Test eval job (golden-dataset mode) runs against sample dataset
+- [ ] Test eval job (llm-as-judge mode) runs without dataset
+- [ ] Test eval job (user-simulation mode) generates multi-turn conversations
 - [ ] Score reported in `AgentEvalJob.status.score`
 - [ ] Agent promoted on pass (if `promoteOnPass: true`)
 
@@ -534,10 +739,104 @@ type MultimodalSpec struct {
 }
 ```
 
+#### WebSocket / Istio EnvoyFilter for Real-Time Audio Streaming
+
+> **⚠️ Roadblock Mitigation** ([SOTA § 8](../docs/00-sota-assessment/01-sota-assessment.md)): WebRTC/WebSocket routing is complex in Kubernetes because Envoy sidecars buffer HTTP/1.1 but WebSocket frames must stream bidirectionally. The mitigation: use Istio EnvoyFilter to enable WebSocket upgrade pass-through; do NOT use WebRTC in the first release (too much operational complexity).
+
+> **⚠️ FAQ Implementation Guidance** ([SOTA § 9](../docs/00-sota-assessment/01-sota-assessment.md)): Agents MUST NOT call Gemini Live API or OpenAI Realtime API directly. They MUST call the EdgeCore Audio Streaming API (`POST /v1/audio/stream`). The Media Router routes to the appropriate backend (Gemini Live, OpenAI Realtime, Deepgram, or local Whisper). This is the LLM Gateway pattern applied to audio — backend is swappable without agent code changes.
+
+```yaml
+# config/multimodal/websocket-envoyfilter.yaml
+# WHY EnvoyFilter: Istio's default VirtualService routes only terminate-and-forward
+# HTTP connections. WebSocket requires an upgrade path that keeps the connection open.
+# This EnvoyFilter configures the sidecar to pass-through WebSocket upgrades.
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: websocket-upgrade-passthrough
+  namespace: edgecore-system
+spec:
+  workloadSelector:
+    labels:
+      app: media-router
+  configPatches:
+    - applyTo: NETWORK_FILTER
+      match:
+        context: SIDECAR_INBOUND
+        listener:
+          filterChain:
+            filter:
+              name: "envoy.filters.network.http_connection_manager"
+      patch:
+        operation: MERGE
+        value:
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+            # Allow WebSocket upgrades through the sidecar
+            upgrade_configs:
+              - upgrade_type: websocket
+```
+
+```yaml
+# Istio VirtualService: route WebSocket connections to media-router
+# /v1/audio/stream → media-router:8080 (WebSocket)
+# All other /api/v1/ → edgecore-gateway (HTTP)
+apiVersion: networking.istio.io/v1alpha3
+kind: VirtualService
+metadata:
+  name: edgecore-ingress
+  namespace: edgecore-system
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - istio-system/edgecore-gateway
+  http:
+    # WebSocket audio streaming route (before default catch-all)
+    - match:
+        - uri:
+            prefix: /v1/audio/stream
+          headers:
+            upgrade:
+              exact: websocket
+      route:
+        - destination:
+            host: media-router.edgecore-system.svc.cluster.local
+            port:
+              number: 8080
+      # Critical: do NOT set timeout for streaming WebSocket connections
+      timeout: 0s
+    # Default HTTP route
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: kagent.edgecore-system.svc.cluster.local
+            port:
+              number: 8080
+```
+
 - [ ] Media router deployed
-- [ ] Audio input → transcribed text injected into agent context
+- [ ] Istio EnvoyFilter for WebSocket upgrade pass-through applied
+- [ ] VirtualService routes `/v1/audio/stream` to media-router with `timeout: 0s`
+- [ ] Audio input → transcribed text injected into agent context (via `/v1/audio/stream`)
 - [ ] Image input → image description injected into agent context
 - [ ] `AgentDeployment.spec.multimodal` field added to CRD
+- [ ] Agents call `/v1/audio/stream` NOT Gemini Live / OpenAI Realtime directly
+
+---
+
+## Phase 3 Roadblocks & Mitigations
+
+| Roadblock | Root Cause | Mitigation |
+|-----------|-----------|-----------|
+| **Ground truth for evals is expensive** | Human annotation takes weeks | Start with `evalMode: llm-as-judge` (no dataset needed); graduate to `user-simulation` (auto-generated); add golden dataset after 100+ production runs. |
+| **WebSocket in Kubernetes is broken by default** | Envoy sidecar buffers HTTP connections | Istio EnvoyFilter for WebSocket upgrade pass-through (see Step 3.4 config above). Pin to WebSocket only; defer WebRTC to Phase 6+. |
+| **Agent calls Gemini Live directly (bypassing gateway)** | Agent code calls provider SDK directly | Policy: agents MUST use `AUDIO_API_URL` env var. Media Router normalizes all audio backends. OPA policy can block direct provider API access from agent pods. |
+| **OPA policy ConfigMap update races with in-flight requests** | ConfigMap update is not atomic | OPA bundle reloads are atomic; in-flight requests complete under the old policy. New policies take effect within 500ms (OPA bundle reload interval). |
+| **Eval job races with production traffic at promotion** | Both versions active during promotion | Use blue/green namespace swap: new version gets namespace `agents-staging` → health check passes → copy to `agents-prod` → delete from staging. No overlap. |
+| **Proprietary eval framework temptation** | "We can build it better" | FAQ (SOTA § 9): Do NOT build a proprietary eval framework. Integrate with Braintrust/PromptFoo/Phoenix. EdgeCore's job is infra, not eval logic. |
 
 ---
 
@@ -545,14 +844,18 @@ type MultimodalSpec struct {
 
 All of the following must be true before Phase 4 begins:
 
-- [ ] Kagent gateway deployed; all agent tool calls routed through it
+- [ ] Kagent v0.9+ gateway deployed; all agent tool calls routed through it
 - [ ] OPA default-deny policy active; unapproved tools return 403
 - [ ] `CLIToolRegistry` and `CLIToolBinding` deployed; tools injected at runtime
+- [ ] OpenAPI tool type (`runtime: openapi`) generates tool from spec automatically
 - [ ] `AgentEvalJob` CRD deployed; eval job runs to completion with score
 - [ ] Agent fails promotion if eval score < `passThreshold`
-- [ ] Voice input (audio upload) transcribed and passed to agent as text
+- [ ] All three eval modes work: golden-dataset, llm-as-judge, user-simulation
+- [ ] Voice input transcribed via `/v1/audio/stream` API; passed to agent as text
 - [ ] Image input described and passed to agent as text context
-- [ ] All SOTA gaps G5, G6, G7 closed (per SOTA Assessment checklist)
+- [ ] WebSocket EnvoyFilter applied; no timeout on audio streaming connections
+- [ ] A2A v1.0.0 PKCE flows configured in Kagent gateway
+- [ ] All SOTA gaps G5, G6 closed; G7 prereq (wasm-spin type) reserved in CRD
 
 ---
 
