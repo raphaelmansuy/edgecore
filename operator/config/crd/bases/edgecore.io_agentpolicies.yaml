@@ -1,0 +1,43 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentpolicies.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: agentpolicies
+    singular: agentpolicy
+    kind: AgentPolicy
+    shortNames: [ap]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              properties:
+                allowedRuntimes:
+                  type: array
+                  default: [kata-fc]
+                  items:
+                    type: string
+                    enum: [kata-fc, gvisor, runc]
+                allowedNamespaces:
+                  type: array
+                  items:
+                    type: string
+                maxConcurrentSessions:
+                  type: integer
+                  minimum: 1
+                  default: 10

@@ -1,0 +1,16 @@
+apiVersion: edgecore.io/v1
+kind: AgentExpositionBinding
+metadata:
+  name: hello-agent-openai
+  namespace: dev
+spec:
+  agentRef:
+    name: hello-agent
+    namespace: dev
+  endpoint:
+    path: /agents/hello
+    protocols: [openai-chat-completions]
+  modelAlias: hello-agent-v1
+  modelMetadata:
+    displayName: Hello Agent
+    description: Example agent surfaced through the exposition layer

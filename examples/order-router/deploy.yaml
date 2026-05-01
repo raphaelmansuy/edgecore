@@ -1,0 +1,91 @@
+apiVersion: edgecore.io/v1alpha1
+kind: AgentDeployment
+metadata:
+  name: order-router
+  namespace: default
+  labels:
+    app: order-router
+    edgecore.io/framework: google-adk
+    edgecore.io/model: gemma4
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-router
+  template:
+    metadata:
+      labels:
+        app: order-router
+    spec:
+      containers:
+        - name: agent
+          image: edgecore/order-router:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: AGENT_DEPLOYMENT_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # Route through EdgeCore LiteLLM proxy → Ollama (OpenAI-compatible endpoint)
+            - name: OLLAMA_API_BASE
+              value: "http://litellm-proxy.edgecore-system.svc.cluster.local:4000"
+            - name: OPENAI_API_BASE
+              value: "http://litellm-proxy.edgecore-system.svc.cluster.local:4000/v1"
+            - name: OPENAI_API_KEY
+              value: "ollama"
+            - name: OLLAMA_MODEL
+              value: "gemma4:latest"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+  agentSpec:
+    description: >
+      Routes customer orders to the optimal warehouse using a Google ADK
+      multi-agent system (orchestrator + inventory + shipping sub-agents).
+    capabilities:
+      - order-routing
+      - inventory-checking
+      - logistics-optimization
+    framework: google-adk
+    model: gemma4:latest
+    healthPath: /health
+    evalOnDeploy: true
+---
+# AgentBinding: declares that order-router depends on inventory data
+apiVersion: edgecore.io/v1alpha1
+kind: AgentBinding
+metadata:
+  name: order-router-inventory
+  namespace: default
+spec:
+  sourceAgent: order-router
+  targetCapability: inventory-checking
+  scopes:
+    - read:inventory

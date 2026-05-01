@@ -1,0 +1,14 @@
+apiVersion: edgecore.io/v1
+kind: ModelCatalogEntry
+metadata:
+  name: local-llama
+  namespace: edgecore-system
+spec:
+  provider: local
+  modelName: local-llama
+  approved: true
+  allowedNamespaces:
+    - dev
+  supportsStreaming: true
+  supportsToolCalling: false
+  supportsVision: false

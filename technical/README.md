@@ -193,6 +193,7 @@ edgecore/
 2. Work phases in order. Phase N depends on Phase N-1 being deployed.
 3. Before marking any checkbox `[x]`, run the verification commands at the bottom of each section.
 4. Use the Helm chart umbrella (`charts/edgecore/`) to deploy; phases add values, not new charts.
+5. After changing `technical/` or `docs/`, run `scripts/validate-docs.py` from the repository root. This is the documentation test gate for links, gap traceability, phase ownership, and ASCII diagrams.
 
 ---
 
@@ -206,4 +207,3 @@ edgecore/
 | Phase 4 — Identity + Access | `[ ] Not started` | 4 | Phase 3 |
 | Phase 5 — Scale + File State | `[ ] Not started` | 6 | Phase 4 |
 | Phase 6 — Observability + A2A | `[ ] Not started` | 8 | Phase 5 |
-

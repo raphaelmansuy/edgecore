@@ -1,0 +1,16 @@
+apiVersion: edgecore.io/v1
+kind: AgentEvalJob
+metadata:
+  name: hello-agent-smoke
+  namespace: dev
+spec:
+  agentDeploymentRef:
+    name: hello-agent
+  backend: custom
+  evalMode: golden-dataset
+  passThreshold: "1.0"
+  smokeTest:
+    path: /health
+    expectedStatusCode: 200
+    expectedBodyContains: '"status":"ok"'
+    timeoutSeconds: 10

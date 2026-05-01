@@ -1,0 +1,15 @@
+apiVersion: edgecore.io/v1
+kind: AgentDeployment
+metadata:
+  name: hello-agent
+  namespace: agents
+spec:
+  image: ghcr.io/edgecore-io/hello-agent:v1
+  framework: custom
+  compute:
+    runtime: kata-fc
+    cpu: "500m"
+    memory: "512Mi"
+  scaling:
+    minReplicas: 0
+    maxReplicas: 10

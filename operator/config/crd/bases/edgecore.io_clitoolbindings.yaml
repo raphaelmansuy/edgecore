@@ -1,0 +1,89 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clitoolbindings.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: clitoolbindings
+    singular: clitoolbinding
+    kind: CLIToolBinding
+    shortNames: [ctb]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Agent
+          type: string
+          jsonPath: .spec.agentDeploymentRef.name
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: ConfigMap
+          type: string
+          jsonPath: .status.resolvedConfigMap
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [agentDeploymentRef, toolRefs]
+              properties:
+                agentDeploymentRef:
+                  type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                toolRefs:
+                  type: array
+                  items:
+                    type: object
+                    required: [registry, toolName]
+                    properties:
+                      registry:
+                        type: string
+                      registryNamespace:
+                        type: string
+                      toolName:
+                        type: string
+                      allowWrite:
+                        type: boolean
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                resolvedConfigMap:
+                  type: string
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time

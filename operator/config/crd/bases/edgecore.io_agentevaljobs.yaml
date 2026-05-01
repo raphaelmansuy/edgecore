@@ -1,0 +1,145 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentevaljobs.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: agentevaljobs
+    singular: agentevaljob
+    kind: AgentEvalJob
+    shortNames: [aej]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Agent
+          type: string
+          jsonPath: .spec.agentDeploymentRef.name
+        - name: Backend
+          type: string
+          jsonPath: .spec.backend
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Score
+          type: string
+          jsonPath: .status.score
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [agentDeploymentRef, backend]
+              properties:
+                agentDeploymentRef:
+                  type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                dataset:
+                  type: object
+                  properties:
+                    inline:
+                      type: string
+                    configMapRef:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        key:
+                          type: string
+                backend:
+                  type: string
+                  enum: [braintrust, promptfoo, phoenix, custom]
+                evalMode:
+                  type: string
+                  enum: [golden-dataset, llm-as-judge, user-simulation]
+                passThreshold:
+                  type: string
+                  pattern: '^(0(\.\d+)?|1(\.0+)?)$'
+                promoteOnPass:
+                  type: boolean
+                promotionNamespace:
+                  type: string
+                userSimulation:
+                  type: object
+                  properties:
+                    simulatorModel:
+                      type: string
+                    turnsPerPersona:
+                      type: integer
+                      format: int32
+                    successCriteria:
+                      type: string
+                    personas:
+                      type: array
+                      items:
+                        type: object
+                        required: [name, systemPrompt]
+                        properties:
+                          name:
+                            type: string
+                          systemPrompt:
+                            type: string
+                smokeTest:
+                  type: object
+                  properties:
+                    path:
+                      type: string
+                    method:
+                      type: string
+                    expectedStatusCode:
+                      type: integer
+                      format: int32
+                    expectedBodyContains:
+                      type: string
+                    timeoutSeconds:
+                      type: integer
+                      format: int32
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                score:
+                  type: string
+                message:
+                  type: string
+                observedJobName:
+                  type: string
+                promoted:
+                  type: boolean
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time

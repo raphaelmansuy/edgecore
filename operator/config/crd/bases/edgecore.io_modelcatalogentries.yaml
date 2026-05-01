@@ -1,0 +1,92 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: modelcatalogentries.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: modelcatalogentries
+    singular: modelcatalogentry
+    kind: ModelCatalogEntry
+    shortNames: [mce]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Provider
+          type: string
+          jsonPath: .spec.provider
+        - name: Model
+          type: string
+          jsonPath: .spec.modelName
+        - name: Approved
+          type: boolean
+          jsonPath: .spec.approved
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [provider, modelName]
+              properties:
+                provider:
+                  type: string
+                  minLength: 1
+                modelName:
+                  type: string
+                  minLength: 1
+                approved:
+                  type: boolean
+                  default: false
+                maxMonthlyBudgetUSD:
+                  type: string
+                allowedNamespaces:
+                  type: array
+                  items:
+                    type: string
+                fallbackModelNames:
+                  type: array
+                  items:
+                    type: string
+                supportsStreaming:
+                  type: boolean
+                supportsToolCalling:
+                  type: boolean
+                supportsVision:
+                  type: boolean
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time

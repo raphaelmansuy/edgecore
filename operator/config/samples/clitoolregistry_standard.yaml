@@ -1,0 +1,28 @@
+apiVersion: edgecore.io/v1
+kind: CLIToolRegistry
+metadata:
+  name: standard-tools
+  namespace: edgecore-system
+spec:
+  tools:
+    - name: git_clone
+      description: Clone a git repository into the agent workspace
+      runtime: shell
+      image: alpine/git:2.45.2
+      command: ["git", "clone"]
+      schema: |
+        {
+          "type": "object",
+          "properties": {
+            "url": {"type": "string"},
+            "branch": {"type": "string"}
+          },
+          "required": ["url"]
+        }
+    - name: weather_api
+      description: Get current weather from a remote OpenAPI service
+      runtime: openapi
+      openApiSpec:
+        specUrl: https://example.com/openapi.json
+        operationIds: ["getWeather"]
+        baseUrl: https://example.com/api

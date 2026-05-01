@@ -1,0 +1,17 @@
+apiVersion: edgecore.io/v1
+kind: AgentAPIKey
+metadata:
+  name: ci-pipeline-key
+  namespace: dev
+spec:
+  serviceAccountRef:
+    name: default
+    namespace: dev
+  agentAccess:
+    - agentRef:
+        name: hello-agent
+      toolScopes: [read]
+  expiresAt: "2027-01-01T00:00:00Z"
+  rateLimit:
+    requestsPerMinute: 10
+    requestsPerDay: 200

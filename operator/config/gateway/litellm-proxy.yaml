@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: edgecore-gateway
+  namespace: edgecore-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: edgecore-gateway
+  namespace: edgecore-system
+rules:
+  - apiGroups: [edgecore.io]
+    resources: [modelcatalogentries]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: edgecore-gateway
+  namespace: edgecore-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: edgecore-gateway
+subjects:
+  - kind: ServiceAccount
+    name: edgecore-gateway
+    namespace: edgecore-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-proxy
+  namespace: edgecore-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: litellm-proxy
+    spec:
+      serviceAccountName: edgecore-gateway
+      containers:
+        - name: litellm-proxy
+          image: edgecore/litellm-proxy:dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --listen-address=:4000
+            - --catalog-namespace=edgecore-system
+            - --default-namespace=edgecore-system
+          ports:
+            - name: http
+              containerPort: 4000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-proxy
+  namespace: edgecore-system
+spec:
+  selector:
+    app.kubernetes.io/name: litellm-proxy
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http

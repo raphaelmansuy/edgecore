@@ -32,6 +32,7 @@
 | 🆕 16 | [**Evaluation Framework**](./16-evaluation/01-evaluation.md) | **AgentEvalJob CRD, LLM-as-judge, evals-as-CI, golden datasets, quality gating, Braintrust/Phoenix/PromptFoo integration** |
 | 🆕 17 | [**Multi-modal Agents**](./17-multimodal/01-multimodal.md) | **Voice (STT/LLM/TTS pipeline), vision (image analysis), Gemini Live API, OpenAI Realtime, WebSocket routing, local/offline options** |
 | 🆕 18 | [**Bring Your Own Agent (BYOA)**](./18-byoa/01-byoa.md) | **First-class support for Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Pi (pi.dev), OpenClaw, Nous Hermes (vLLM). CodingAgentDeployment CRD, AgentWorkspace CRD, three BYOA integration modes, security model, multi-agent orchestration** |
+| ▶ 19 | [**Tutorials**](../tutorial/README.md) | **Step-by-step local stack usage: bootstrap, first agent, governance, and operations** |
 
 ---
 
@@ -51,7 +52,11 @@ External World (Users, Other AI Systems, Event Sources)
 [Layer 2: Control Plane]
     EdgeCore Operator (Kubebuilder v4.4)
     AgentDeployment / AgentSession / AgentPolicy CRDs
-    AmbientAgentTrigger CRD [Phase 2] / AgentEvalJob CRD [Phase 3]    CodingAgentDeployment CRD [Phase 2] / AgentWorkspace CRD [Phase 2]    Kagent MCP+A2A Gateway
+    AmbientAgentTrigger CRD [Phase 2]
+    AgentEvalJob CRD [Phase 3]
+    CodingAgentDeployment CRD [Phase 5]
+    AgentWorkspace CRD [Phase 5]
+    Kagent MCP+A2A Gateway
     Keycloak Identity Provider
     |
     v
@@ -117,7 +122,7 @@ External World (Users, Other AI Systems, Event Sources)
 | Observability | OTel + LGTM | Agent-aware tracing and evaluation |
 | Quality gating | AgentEvalJob CRD [P3] | LLM-as-judge, evals-as-CI |
 | Voice agents | Deepgram + OpenAI TTS [P3] | STT/LLM/TTS pipeline, low latency |
-| BYOA coding agents | CodingAgentDeployment + AgentWorkspace [P2] | Claude Code, Codex, Copilot CLI, Pi inside MicroVMs |
+| BYOA coding agents | CodingAgentDeployment + AgentWorkspace [P5] | Claude Code, Codex, Copilot CLI, Pi inside MicroVMs |
 
 ---
 
@@ -162,20 +167,32 @@ What do you need?
 
 ---
 
-## Source Materials
+## Documentation Test Gate
 
-The design draws from:
-- `raw_doc/01-raw-doc.md` — Core self-hosted architecture design
-- `raw_doc/zz-competitors.md` — Competitive analysis vs. Vertex AI / AWS AgentCore
+Run the docs contract validator after changing `docs/` or `technical/`:
+
+```bash
+scripts/validate-docs.py
+```
+
+It checks required documents, relative links, heading anchors, SOTA gap traceability, phase ownership, and ASCII diagrams in the technical specs.
 
 ---
 
-## Status (July 2026)
+## Source Material Placeholders
 
-All documentation complete. Platform design is SOTA as of July 2026, incorporating:
+The `raw_doc/` files are reserved for imported source notes. They are currently empty in this repository, so the authoritative material is the curated `docs/` and `technical/` tree.
+
+---
+
+## Status (May 2026)
+
+Documentation is complete for the target architecture and phase plan. Runtime implementation is not present in this repository yet; see the phase checklists in [technical/](../technical/README.md) for executable work items and verification gates.
+
+Platform design is SOTA as of May 2026, incorporating:
 - A2A v1.0 (Linux Foundation, stable — released 2026-03-12)
 - MCP spec `2025-11-25` (Linux Foundation; community shorthand "v1.1" ≈ `2025-06-18` spec)
 - Google ADK v2.0 Beta / v1.0 GA (Python / TypeScript, Go, Java — A2A-native)
 - Kagent v0.9.0 (CNCF Sandbox, MCP+A2A gateway — adds agent sandbox, OIDC proxy auth, token-exchange)
 - AWS Strands Agents SDK (open-source agent harness)
-- BYOA: Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Pi (pi.dev), Nous Hermes (vLLM) as first-class platform citizens (doc 18)
+- BYOA: Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Pi (pi.dev), Hermes Agent, OpenClaw, and self-hosted model backends as first-class platform citizens (doc 18)

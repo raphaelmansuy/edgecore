@@ -1,0 +1,94 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clitoolregistries.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: clitoolregistries
+    singular: clitoolregistry
+    kind: CLIToolRegistry
+    shortNames: [ctr]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [tools]
+              properties:
+                tools:
+                  type: array
+                  items:
+                    type: object
+                    required: [name]
+                    properties:
+                      name:
+                        type: string
+                        minLength: 1
+                      description:
+                        type: string
+                      runtime:
+                        type: string
+                        enum: [shell, openapi, wasm-spin]
+                      image:
+                        type: string
+                      command:
+                        type: array
+                        items:
+                          type: string
+                      schema:
+                        type: string
+                      openApiSpec:
+                        type: object
+                        properties:
+                          specUrl:
+                            type: string
+                          operationIds:
+                            type: array
+                            items:
+                              type: string
+                          baseUrl:
+                            type: string
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time

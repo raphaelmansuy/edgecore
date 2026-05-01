@@ -1,0 +1,25 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: edgecore-agentdeployment-contract
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["edgecore.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["agentdeployments"]
+  validations:
+    - expression: "!(object.spec.compute.runtime == 'runc' && object.metadata.namespace != 'dev')"
+      message: "spec.compute.runtime=runc is only permitted in the dev namespace; use kata-fc or gvisor"
+    - expression: "!has(object.spec.scaling) || !has(object.spec.scaling.maxReplicas) || !has(object.spec.scaling.minReplicas) || object.spec.scaling.maxReplicas >= object.spec.scaling.minReplicas"
+      message: "spec.scaling.maxReplicas must be greater than or equal to spec.scaling.minReplicas"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: edgecore-agentdeployment-contract
+spec:
+  policyName: edgecore-agentdeployment-contract
+  validationActions: [Deny]

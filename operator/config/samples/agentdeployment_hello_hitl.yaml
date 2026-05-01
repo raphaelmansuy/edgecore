@@ -1,0 +1,19 @@
+apiVersion: edgecore.io/v1
+kind: AgentDeployment
+metadata:
+  name: hello-agent-hitl
+  namespace: dev
+spec:
+  image: edgecore/hello-agent:dev
+  framework: custom
+  compute:
+    runtime: runc
+    cpu: "100m"
+    memory: "128Mi"
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+  hitl:
+    enabled: true
+    approvalTimeoutSeconds: 60
+    autoAction: reject

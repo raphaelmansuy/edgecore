@@ -997,7 +997,7 @@ spec:
     namespace: agents
 ```
 
-For the full BYOA architecture and CRD specifications, see [BYOA Guide](../18-byoa/01-byoa.md). For the `AgentProxyBinding` pattern used with external API agents, see [BYOA Guide § 5](../18-byoa/01-byoa.md#5-category-3-external-api-agent-proxies).
+For the full BYOA architecture and CRD specifications, see [BYOA Guide](../18-byoa/01-byoa.md). For the `AgentProxyBinding` pattern used with external API agents, see [BYOA Guide § 4](../18-byoa/01-byoa.md#4-category-3-external-api-agent-proxies).
 
 ---
 

@@ -1,0 +1,132 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentcatalogentries.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: agentcatalogentries
+    singular: agentcatalogentry
+    kind: AgentCatalogEntry
+    shortNames: [ace]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Agent
+          type: string
+          jsonPath: .spec.agentDeploymentRef.name
+        - name: Framework
+          type: string
+          jsonPath: .spec.framework
+        - name: Health
+          type: string
+          jsonPath: .status.health
+        - name: Eval
+          type: string
+          jsonPath: .spec.evalScore.latest
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [agentDeploymentRef]
+              properties:
+                agentDeploymentRef:
+                  type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                displayName:
+                  type: string
+                description:
+                  type: string
+                framework:
+                  type: string
+                version:
+                  type: string
+                capabilities:
+                  type: array
+                  items:
+                    type: string
+                tools:
+                  type: array
+                  items:
+                    type: string
+                evalScore:
+                  type: object
+                  properties:
+                    latest:
+                      type: string
+                    threshold:
+                      type: string
+                    lastEvalAt:
+                      type: string
+                calledBy:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      namespace:
+                        type: string
+                      skillId:
+                        type: string
+                      purpose:
+                        type: string
+                exposition:
+                  type: object
+                  properties:
+                    modelAlias:
+                      type: string
+                    bindingRefs:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          namespace:
+                            type: string
+                          name:
+                            type: string
+                documentation:
+                  type: string
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                health:
+                  type: string
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time

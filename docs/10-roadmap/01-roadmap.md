@@ -19,7 +19,7 @@ For the WHY behind the platform itself, see [Why & Vision](../01-why-and-vision/
 See full analysis: [SOTA Assessment](../00-sota-assessment/01-sota-assessment.md)
 
 ```
-SOTA Gap Closure Target (by end of Phase 3 in updated roadmap)
+SOTA Gap Closure Target (by end of Phase 4 in updated roadmap)
 
 Gap                          | Current  | Target   | Phase |
 -----------------------------|----------|----------|-------|
@@ -528,7 +528,7 @@ Note: Phase 4 and Phase 5 can be developed in parallel after Phase 3 completes.
 | Roadblock | Mitigation |
 |-----------|------------|
 | `edgecore_sdk` Python package requires all framework versions to stabilise first | Phase 2 starts only after Phase 1 framework adapters are validated. SDK wraps proven patterns. |
-| Keycloak Token Exchange RFC 8693 behind preview flag | Document flag-enablement as installation prerequisite. Fallback: manual Token Exchange endpoint in Phase 1. |
+| Keycloak Token Exchange RFC 8693 behind preview flag | Document flag-enablement as a Phase 4 installation prerequisite. Fallback: the Phase 4 TTS service issues scoped transaction tokens while Keycloak preview support catches up. |
 | Kagent v0.9 stability for production | EdgeCore maintains a curated fork. v0.9 adds agent sandbox (bwrap), OIDC proxy auth, token-exchange for model auth. Upstream contributions target Kagent v1.0 graduation. |
 
 ### Phase 3 Roadblocks
@@ -554,7 +554,7 @@ Note: Phase 4 and Phase 5 can be developed in parallel after Phase 3 completes.
 ## 13. Frequently Asked Questions
 
 **Q: Is Phase 1 available today?**
-> Phase 1 is in active development. Core operator, Kata+KEDA integration, and Kagent MCP gateway are implemented. The `helm install edgecore` chart is available in the GitHub repository. Not yet production-ready (no HA Keycloak setup by default, no automated upgrade path). Target: Phase 1 GA in 2025.
+> Not in this repository. The current tree contains the conceptual docs and the technical implementation plan; the operator, Helm chart, and runtime controllers still need to be built from the `technical/` phase specs. Phase 1 is considered available only after the Phase 1 success criteria in [technical/01-phase-1-core-operator.md](../../technical/01-phase-1-core-operator.md) pass.
 
 **Q: Will EdgeCore remain open-source through all phases?**
 > Yes. Apache 2 License for all core components through all phases. Managed cloud offering (Phase 5+) will be a separate product with enterprise support SLAs. The open-source platform will always be the complete, fully functional self-hosted option.

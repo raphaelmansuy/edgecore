@@ -1,0 +1,6 @@
+google-adk>=1.18.0
+litellm>=1.74.0
+fastapi>=0.128.0
+uvicorn>=0.40.0
+httpx>=0.28.0
+pydantic>=2.10.0

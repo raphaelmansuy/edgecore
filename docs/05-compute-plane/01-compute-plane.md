@@ -567,7 +567,7 @@ spec:
 
 ---
 
-## 10. WASM / Spin Runtime [Phase 3]
+## 10. WASM / Spin Runtime [Phase 4]
 
 > **Future direction**: WebAssembly (WASM) represents a compelling option for stateless, short-lived tool executions where microsecond cold starts matter more than full POSIX compatibility.
 
@@ -591,10 +591,10 @@ WASM Tool:
 Boot: <1ms  | Memory: <1Mi   | Lifetime: seconds | Use: stateless tool
 ```
 
-### 10.2 EdgeCore Phase 3 WASM Strategy
+### 10.2 EdgeCore Phase 4 WASM Strategy
 
 ```
-Tool Registry (Phase 3 target):
+Tool Registry (Phase 4 target):
 +---------------------------+
 | MCP Tool: web-search      | --> Runs in MicroVM (needs network, state)
 | MCP Tool: pdf-extractor   | --> Runs in WASM/Spin (stateless, fast)
@@ -608,7 +608,7 @@ Selection criteria:
   MicroVM: persistent state, long-running, needs full POSIX
 ```
 
-**Spin on Kubernetes** (SpinKube operator, Phase 3):
+**Spin on Kubernetes** (SpinKube operator, Phase 4):
 
 ```yaml
 apiVersion: core.spinoperator.dev/v1alpha1
@@ -626,7 +626,7 @@ spec:
       memory: "32Mi"           # Tiny footprint!
 ```
 
-> **Note**: WASM/Spin integration is Phase 3. Phase 1-2 use MicroVM for all agent workloads and gVisor for code execution.
+> **Note**: WASM/Spin integration is Phase 4. Phase 1-3 use MicroVM for agent workloads and reserve `runtime: wasm-spin` in `CLIToolRegistry` so Phase 4 can add the runtime without a CRD break.
 
 | Roadblock | Root Cause | Mitigation |
 |-----------|-----------|------------|

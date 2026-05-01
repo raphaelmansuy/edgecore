@@ -1,0 +1,16 @@
+apiVersion: edgecore.io/v1
+kind: CLIToolBinding
+metadata:
+  name: hello-agent-tools
+  namespace: dev
+spec:
+  agentDeploymentRef:
+    name: hello-agent-hitl
+  toolRefs:
+    - registry: standard-tools
+      registryNamespace: edgecore-system
+      toolName: git_clone
+      allowWrite: true
+    - registry: standard-tools
+      registryNamespace: edgecore-system
+      toolName: weather_api

@@ -1,0 +1,88 @@
+# Invoice Classifier — AgentDeployment for EdgeCore
+#
+# Deploy with:
+#   kubectl apply -f deploy.yaml
+#
+# The agent routes LLM calls through EdgeCore's LiteLLM proxy,
+# which then forwards to your Ollama instance.
+#
+apiVersion: edgecore.io/v1alpha1
+kind: AgentDeployment
+metadata:
+  name: invoice-classifier
+  namespace: default
+  labels:
+    app: invoice-classifier
+    edgecore.io/framework: pydantic-ai
+    edgecore.io/model: gemma4
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: invoice-classifier
+  template:
+    metadata:
+      labels:
+        app: invoice-classifier
+    spec:
+      containers:
+        - name: agent
+          image: edgecore/invoice-classifier:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            # EdgeCore injects these automatically
+            - name: AGENT_DEPLOYMENT_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # LLM routing through EdgeCore's LiteLLM proxy
+            - name: OLLAMA_BASE_URL
+              value: "http://litellm-proxy.edgecore-system.svc.cluster.local:4000/v1"
+            - name: OLLAMA_MODEL
+              value: "gemma4:latest"
+            # Approved vendors list (customize per deployment)
+            - name: KNOWN_VENDORS
+              value: "AWS,Google Cloud,Microsoft Azure,GitHub,Stripe,Twilio,Datadog"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+  # EdgeCore-specific fields
+  agentSpec:
+    description: >
+      Classifies vendor invoices, extracts line items, and flags anomalies
+      using PydanticAI + gemma4:latest. Replaces manual AP review.
+    capabilities:
+      - invoice-classification
+      - expense-auditing
+      - anomaly-detection
+    framework: pydantic-ai
+    model: gemma4:latest
+    healthPath: /health
+    evalOnDeploy: true

@@ -1,0 +1,99 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: edgecore-token-exchange-service
+  namespace: edgecore-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: edgecore-token-exchange-signing
+  namespace: edgecore-system
+type: Opaque
+stringData:
+  signing-key: edgecore-dev-signing-key
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: edgecore-token-exchange-service
+rules:
+  - apiGroups: [edgecore.io]
+    resources: [delegatedcredentials]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [edgecore.io]
+    resources: [delegatedcredentials/status]
+    verbs: [get, update, patch]
+  - apiGroups: [edgecore.io]
+    resources: [taskscopes]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [edgecore.io]
+    resources: [taskscopes/status]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: edgecore-token-exchange-service
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edgecore-token-exchange-service
+subjects:
+  - kind: ServiceAccount
+    name: edgecore-token-exchange-service
+    namespace: edgecore-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: token-exchange-service
+  namespace: edgecore-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: token-exchange-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: token-exchange-service
+    spec:
+      serviceAccountName: edgecore-token-exchange-service
+      containers:
+        - name: token-exchange-service
+          image: edgecore/token-exchange-service:dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --listen-address=:8080
+            - --default-namespace=edgecore-system
+          env:
+            - name: EDGECORE_TES_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: edgecore-token-exchange-signing
+                  key: signing-key
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: token-exchange-service
+  namespace: edgecore-system
+spec:
+  selector:
+    app.kubernetes.io/name: token-exchange-service
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

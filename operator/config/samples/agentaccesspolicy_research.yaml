@@ -1,0 +1,17 @@
+apiVersion: edgecore.io/v1
+kind: AgentAccessPolicy
+metadata:
+  name: hello-agent-policy
+  namespace: dev
+spec:
+  agentRef:
+    name: hello-agent
+    namespace: dev
+  defaultAction: deny
+  rules:
+    - name: developers
+      principals:
+        groups: [developers]
+      allow:
+        invoke: true
+        toolScopes: ["*"]

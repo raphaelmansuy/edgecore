@@ -1,0 +1,21 @@
+apiVersion: edgecore.io/v1
+kind: CodingAgentDeployment
+metadata:
+  name: claude-code-dev
+  namespace: dev
+spec:
+  agent:
+    type: claude-code
+    version: latest
+  workspace:
+    ref: shared-repo
+  shellPolicy:
+    allowedCommands: [git, go, pytest]
+    deniedPatterns: ["sudo", "rm -rf /"]
+  session:
+    mode: headless
+    apiPort: 8080
+  resources:
+    requests:
+      cpu: "2"
+      memory: "4Gi"

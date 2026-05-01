@@ -1,0 +1,106 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: ambientagenttriggers.edgecore.io
+spec:
+  group: edgecore.io
+  scope: Namespaced
+  names:
+    plural: ambientagenttriggers
+    singular: ambientagenttrigger
+    kind: AmbientAgentTrigger
+    shortNames: [aat]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Agent
+          type: string
+          jsonPath: .spec.agentDeploymentRef.name
+        - name: Type
+          type: string
+          jsonPath: .spec.triggerType
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [agentDeploymentRef, triggerType]
+              properties:
+                agentDeploymentRef:
+                  type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                triggerType:
+                  type: string
+                  enum: [pubsub, cron, webhook]
+                pubsub:
+                  type: object
+                  properties:
+                    componentName:
+                      type: string
+                      default: agent-events
+                    topic:
+                      type: string
+                    route:
+                      type: string
+                      default: /run
+                cron:
+                  type: object
+                  required: [schedule]
+                  properties:
+                    schedule:
+                      type: string
+                      minLength: 1
+                    payload:
+                      type: string
+                      default: "{}"
+                    route:
+                      type: string
+                      default: /run
+                webhook:
+                  type: object
+                  properties:
+                    path:
+                      type: string
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time

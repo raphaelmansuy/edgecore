@@ -61,7 +61,7 @@ EdgeCore is organized into seven horizontal layers. Each layer has a single resp
 |         DelegatedCredential | TaskScope (Phase 4)            |
 |         AmbientAgentTrigger (Phase 2)                        |
 |         AgentEvalJob (Phase 3)                               |
-|         CodingAgentDeployment (Phase 2) | AgentWorkspace (P2)|
+|         CodingAgentDeployment (Phase 5) | AgentWorkspace (P5)|
 +===============================================================+
                                 |
                     (Reconcile -> Create Pods)
@@ -471,7 +471,7 @@ async def dangerous_tool(customer_id: str) -> str:
 
 > **Cross-ref**: [Roadmap Phase 2 HITL Primitive](../10-roadmap/01-roadmap.md) | [Security doc HITL gates](../08-security-and-identity/01-security-and-identity.md) | [Agent Frameworks HITL patterns](../04-agent-frameworks/01-agent-frameworks.md)
 
-### 3.7 CodingAgentDeployment [Phase 2] — BYOA CLI Coding Agents
+### 3.7 CodingAgentDeployment [Phase 5] — BYOA CLI Coding Agents
 
 `CodingAgentDeployment` is the BYOA extension CRD that makes CLI coding agents (Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Pi, OpenClaw) first-class citizens on EdgeCore. Unlike `AgentDeployment`, it manages a filesystem workspace, shell execution policy, and artifact output rather than an HTTP server.
 
@@ -519,7 +519,7 @@ spec:
 
 > Full specification: [BYOA Guide § 2.2 CodingAgentDeployment CRD](../18-byoa/01-byoa.md)
 
-### 3.8 AgentWorkspace [Phase 2] — POSIX Workspace for Coding Agents
+### 3.8 AgentWorkspace [Phase 5] — POSIX Workspace for Coding Agents
 
 `AgentWorkspace` manages the filesystem workspace lifecycle for coding agents. It provides per-session isolation via git branching and integrates with JuiceFS for persistent storage.
 
@@ -927,7 +927,7 @@ response = client.chat.completions.create(
 ## 11. Frequently Asked Questions
 
 **Q: How many CRDs does EdgeCore install?**
-> **18 core CRDs**: `AgentDeployment`, `AgentSession`, `AgentPolicy`, `ToolRegistry`, `CLIToolRegistry`, `CLIToolBinding`, `AgentCatalogEntry`, `AgentBinding`, `ModelCatalogEntry`, `AgentExpositionBinding`, `AgentAccessPolicy`, `AgentAPIKey`, `DelegatedCredential`, `TaskScope` (Phase 4), `AmbientAgentTrigger` (Phase 2), `AgentEvalJob` (Phase 3), `CodingAgentDeployment` (Phase 2 — BYOA CLI coding agents), `AgentWorkspace` (Phase 2 — POSIX workspace for coding agents). `TaskScope` is a dynamic runtime CRD — one instance is created per active delegation. `CodingAgentDeployment` and `AgentWorkspace` are the BYOA extensions introduced to make CLI coding agents (Claude Code, Codex CLI, GitHub Copilot CLI, Pi) first-class citizens. See [BYOA Guide](../18-byoa/01-byoa.md). Plus CRDs from components: KEDA (~8), Dapr (~6), Istio (~12), OPA/Gatekeeper (~4). Total ~48 CRDs in a full installation. Helm chart allows selective component installation.
+> **18 core CRDs**: `AgentDeployment`, `AgentSession`, `AgentPolicy`, `ToolRegistry`, `CLIToolRegistry`, `CLIToolBinding`, `AgentCatalogEntry`, `AgentBinding`, `ModelCatalogEntry`, `AgentExpositionBinding`, `AgentAccessPolicy`, `AgentAPIKey`, `DelegatedCredential`, `TaskScope` (Phase 4), `AmbientAgentTrigger` (Phase 2), `AgentEvalJob` (Phase 3), `CodingAgentDeployment` (Phase 5 — BYOA CLI coding agents), `AgentWorkspace` (Phase 5 — POSIX workspace for coding agents). `TaskScope` is a dynamic runtime CRD — one instance is created per active delegation. `CodingAgentDeployment` and `AgentWorkspace` are the BYOA extensions introduced to make CLI coding agents (Claude Code, Codex CLI, GitHub Copilot CLI, Pi) first-class citizens. See [BYOA Guide](../18-byoa/01-byoa.md). Plus CRDs from components: KEDA (~8), Dapr (~6), Istio (~12), OPA/Gatekeeper (~4). Total ~48 CRDs in a full installation. Helm chart allows selective component installation.
 
 **Q: What happens if the EdgeCore operator crashes?**
 > Running agents are unaffected — they run as regular Kubernetes pods. The operator is needed only for lifecycle changes (create/update/delete `AgentDeployment`). KEDA-based scaling continues independently. Operator restarts cleanly due to idempotent reconciliation. Leader election prevents split-brain.

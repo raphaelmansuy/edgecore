@@ -30,6 +30,8 @@ Every gap from the [SOTA Assessment § 0 Executive Summary](../docs/00-sota-asse
 
 The SOTA assessment defines what a SOTA AI Agent Platform must provide in 2026. This table maps every `⚠️` and `❌` item to its technical document.
 
+> **Status semantics:** `✅` in this matrix means the implementation is fully specified and has a falsifiable verification gate in the phase plan. It does **not** mean runtime code exists in this repository yet. The phase checklists remain unchecked until the operator, charts, controllers, and tests are built.
+
 ```
 SOTA Architecture Matrix → EdgeCore Implementation Map
 
@@ -44,8 +46,8 @@ SOTA Architecture Matrix → EdgeCore Implementation Map
   OPS         OTel     ✅ Ph6  │  Eval metrics ✅  │  Health score ✅ Ph6 (Step 6.7)
 ```
 
-| Aspect | Status | Phase | Technical Section | Notes |
-|--------|--------|-------|------------------|-------|
+| Aspect | Spec Status | Phase | Technical Section | Notes |
+|--------|-------------|-------|------------------|-------|
 | MicroVM isolation (Kata+FC) | ✅ | 1 | [01 § Step 1.5](./01-phase-1-core-operator.md) | 150–300ms cold start |
 | WASM stateless tools (G7) | ✅ | 4 | [04 § Step 4.5](./04-phase-4-identity.md) | <5ms cold start; sandboxed; decision matrix documented |
 | GPU passthrough (BYOA vLLM) | ✅ (runc) | 5 | [05 § Step 5.6](./05-phase-5-scale-state.md) | runc RuntimeClass in Phase 5; Kata+GPU deferred to Phase 6+ |
@@ -122,7 +124,7 @@ The SOTA assessment identified version drift between documented versions and act
 | **MCP Protocol** | `2025-11-25` | `2025-11-25` | No. Date-based versioning; backwards-compatible. Tasks API + OIDC Discovery added. | ✅ Current |
 | **A2A Protocol** | v1.0.0 (LF) | v1.0.0 | No. LF rename is proto package prefix change; semantic version matches. | ✅ Current |
 | **ADK** | v2.0 Beta (Python) / v1.0 GA (TS/Go/Java) | v2.0 Beta | N/A — framework-agnostic. ADK upgrade is agent developer's concern. | N/A |
-| **LangGraph** | v1.1 stable | v1.1.10 stable | No. v1.2 is alpha track (July 2026) — not in EdgeCore scope. | N/A |
+| **LangGraph** | v1.1 stable | v1.1.x stable | No. v1.2 is alpha track — not in EdgeCore production scope until it stabilizes. | N/A |
 | **cert-manager** | v1.14+ | v1.17.x | No breaking changes. | Phase 4: upgrade to v1.17+ |
 
 > **Rule**: All Helm charts in `config/` pin `version: X.Y.z` but the documented minimum in technical docs uses `X.Y+` to indicate the minimum tested version. Operators should upgrade to latest patch within the documented minor version.

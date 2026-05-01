@@ -1,0 +1,13 @@
+apiVersion: edgecore.io/v1
+kind: AmbientAgentTrigger
+metadata:
+  name: hello-agent-cron
+  namespace: dev
+spec:
+  agentDeploymentRef:
+    name: hello-agent
+  triggerType: cron
+  cron:
+    schedule: "*/5 * * * *"
+    route: /health
+    payload: "{}"

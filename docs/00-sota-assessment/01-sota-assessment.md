@@ -286,7 +286,7 @@ NEEDED: Platform-Level HITL
 
 ### G7 — No WASM / Spin Stateless Tool Execution (LOW)
 
-**Current state**: ✅ Fully documented in [Compute Plane sec 10](../05-compute-plane/01-compute-plane.md#10-wasm--spin-stateless-tool-execution-phase-4): `containerd-shim-spin` RuntimeClass design, `CLIToolRegistry.spec.runtime: wasm-spin` integration, WASM vs. MicroVM decision matrix, and Roadmap Phase 4 deliverables. ❌ Implementation required — Phase 4.
+**Current state**: ✅ Fully documented in [Compute Plane sec 10](../05-compute-plane/01-compute-plane.md#10-wasm-spin-runtime-phase-4): `containerd-shim-spin` RuntimeClass design, `CLIToolRegistry.spec.runtime: wasm-spin` integration, WASM vs. MicroVM decision matrix, and Roadmap Phase 4 deliverables. ❌ Implementation required — Phase 4.
 
 **SOTA**: Several platforms are experimenting with WebAssembly for sub-millisecond, sandboxed tool execution:
 
@@ -325,12 +325,12 @@ MicroVM (Kata+Firecracker):        WASM / Spin:
 | Framework | Documented in EdgeCore | Actual SOTA (May 2026) | Status |
 |-----------|----------------------|----------------------|--------|
 | Google ADK | ~~v1.31~~ → **v2.0 Beta / v1.0 GA** | **v2.0 Beta** (Python), **v1.0 GA** (TS/Go/Java) | **✅ Fixed in docs 01, 04** |
-| LangGraph | **v1.1 (v1.2 upcoming/alpha)** | **v1.1.10 stable** (v1.2.0a2 alpha, July 2026) | **✅ Fixed** — Docs updated; v1.1 is current stable, v1.2 is alpha track. Caveat added to avoid mislabeling alpha as stable. |
-| CrewAI | v1.14 | **v1.14.4** (July 2026) | **✅ Accurate** — minor patch drift only; no breaking changes |
-| Dapr | v1.14 | **v1.17.6 stable** (v1.18.0-rc.1, July 2026) | **⚠️ Version drift** — v1.17 adds Conversation API for LLMs; v1.15–1.17 patch releases include security fixes. Upgrade target for Phase 3. |
+| LangGraph | **v1.1 (v1.2 alpha track monitored)** | **v1.1.x stable** | **✅ Fixed** — Docs use v1.1 stable and avoid labeling alpha releases as production targets. |
+| CrewAI | v1.14 | **v1.14.x** | **✅ Accurate** — minor patch drift only; no breaking changes |
+| Dapr | v1.14 | **v1.17.x stable** | **⚠️ Version drift** — v1.17 adds Conversation API for LLMs; v1.15–1.17 patch releases include security fixes. Upgrade target for Phase 3. |
 | KEDA | v2.15 | **v2.19.0** (Feb 2026; v2.20 expected May 2026) | **⚠️ Version drift** — 4 minor versions behind. No breaking changes for EdgeCore's ScaledObject/ScaledJob usage. NATS Streaming scaler removed in v2.19; not used by EdgeCore. Upgrade recommended. |
-| Istio | v1.24 | **v1.29.2** (stable; v1.30.0-beta.0, July 2026) | **⚠️ Version drift** — 5 minor versions behind. Ambient mode graduated stable in v1.22+; mTLS and AuthorizationPolicy API unchanged. Upgrade path is non-breaking for EdgeCore's usage. |
-| Kagent | **v0.9+** | **v0.9.0** (stable; v0.9.0-beta8 shadow, July 2026) | **✅ Fixed** — Docs updated to v0.9. v0.9 adds agent sandbox (bwrap), OIDC proxy auth, token-exchange for model auth, golang-migrate DB, SAP AI Core provider. EdgeCore maintains curated fork; target Kagent v1.0 graduation H1 2027. |
+| Istio | v1.24 | **v1.29.x stable** | **⚠️ Version drift** — 5 minor versions behind. Ambient mode graduated stable in v1.22+; mTLS and AuthorizationPolicy API unchanged. Upgrade path is non-breaking for EdgeCore's usage. |
+| Kagent | **v0.9+** | **v0.9.0** | **✅ Fixed** — Docs updated to v0.9. v0.9 adds agent sandbox (bwrap), OIDC proxy auth, token-exchange for model auth, golang-migrate DB, SAP AI Core provider. EdgeCore maintains curated fork; target Kagent v1.0 graduation H1 2027. |
 | OpenAI Agents SDK | ~~"Swarm" mention~~ → **v0.14.8** | **v0.14.8** (production SDK) | **✅ Fixed** |
 | MCP Protocol | v1.1 (community shorthand ≈ `2025-06-18` spec) | **`2025-11-25`** (latest stable, LF Project) | **⚠️ Version naming** — MCP uses date-based protocol version strings (no semantic "v1.x"). Latest stable: `2025-11-25` adds Tasks API, icons metadata, OIDC Discovery, incremental OAuth scope consent. Protocol is version-negotiated at handshake; backwards-compatible update. |
 | A2A Protocol | v1.0 | **v1.0.0** (2026-03-12, LF Project) | **✅ Accurate** — A2A v1.0.0 released March 2026 from `a2aproject/A2A` (Linux Foundation). Adds tasks/list, modernized OAuth 2.0 flows (removes implicit/password, adds PKCE/device code), mTLS in SecuritySchemes. The v1.0.0 LF rename is a breaking change (LF proto package prefix) but the semantic version matches docs. |
@@ -357,7 +357,7 @@ SOTA AI Agent Platform =
   OPS:         OTel + structured eval metrics + agent health scoring
 ```
 
-**EdgeCore coverage today**:
+**EdgeCore design coverage in this repository**:
 
 ```
 COMPUTE:     ✅ Kata+FC MicroVM    ❌ WASM missing     ⚠️  GPU partial
@@ -371,7 +371,7 @@ SECURITY:    ✅ OIDC+Token Exch    ✅ DPoP              ⚠️  HITL(roadmap P
 OPS:         ✅ OTel traces        ⚠️  Eval(doc16)     ❌  Agent scoring TBD
 ```
 
-**Legend**: ✅ Implemented | ⚠️ Documented/designed (implementation pending) | ❌ Not yet addressed
+**Legend**: ✅ Architecture/specification complete | ⚠️ Documented but runtime implementation pending | ❌ Not yet addressed
 
 **Coverage score: ~70% of SOTA** — documentation is now complete; ~half of features still need implementation.
 

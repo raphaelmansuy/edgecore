@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: edgecore-operator
+  namespace: edgecore-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: edgecore-operator
+rules:
+  - apiGroups: [edgecore.io]
+    resources: [agentdeployments, agentsessions, agentpolicies, modelcatalogentries, ambientagenttriggers, agentevaljobs, approvalrequests, delegatedcredentials, taskscopes, agentworkspaces, agentapikeys, codingagentdeployments, agentaccesspolicies, agentexpositionbindings, agentbindings, clitoolregistries, clitoolbindings, agentcatalogentries]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [edgecore.io]
+    resources: [agentdeployments/status, agentsessions/status, modelcatalogentries/status, ambientagenttriggers/status, agentevaljobs/status, approvalrequests/status, delegatedcredentials/status, taskscopes/status, agentworkspaces/status, agentapikeys/status, codingagentdeployments/status, agentaccesspolicies/status, agentexpositionbindings/status, agentbindings/status, clitoolregistries/status, clitoolbindings/status, agentcatalogentries/status]
+    verbs: [get, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [cronjobs, jobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [dapr.io]
+    resources: [subscriptions]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [http.keda.sh]
+    resources: [httpscaledobjects]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events, configmaps, services, persistentvolumeclaims, secrets]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: edgecore-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edgecore-operator
+subjects:
+  - kind: ServiceAccount
+    name: edgecore-operator
+    namespace: edgecore-system

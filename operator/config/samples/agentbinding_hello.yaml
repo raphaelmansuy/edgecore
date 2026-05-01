@@ -1,0 +1,16 @@
+apiVersion: edgecore.io/v1
+kind: AgentBinding
+metadata:
+  name: hello-agent-uses-hitl
+  namespace: dev
+spec:
+  source:
+    agentRef:
+      name: hello-agent
+      namespace: dev
+  target:
+    agentRef:
+      name: hello-agent-hitl
+      namespace: dev
+    skillId: approval-aware-chat
+  purpose: Demonstrates dependency graph publication into the catalog
