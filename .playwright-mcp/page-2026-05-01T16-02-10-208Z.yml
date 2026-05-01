@@ -1,0 +1,13 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]: ap-assistant
+    - generic [ref=e4]: unreachable
+  - generic [ref=e6]:
+    - strong [ref=e7]: E2E Test Log
+    - generic [ref=e8]:
+      - generic [ref=e9]: "── Test 1: GET /v1/models"
+      - generic [ref=e10]: "ERROR: Failed to fetch"
+  - generic [ref=e11]:
+    - textbox "Ask the AP assistant (e.g. classify an invoice)…" [ref=e12]
+    - button "Send" [ref=e13] [cursor=pointer]
+  - generic [ref=e14]: Cannot reach http://localhost:8082 — is server.py running?

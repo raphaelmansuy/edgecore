@@ -1,0 +1,21 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]: ap-assistant
+    - generic [ref=e4]: ap-assistant
+    - generic [ref=e5]: (1 model available)
+  - generic [ref=e7]:
+    - strong [ref=e8]: E2E Test Log
+    - generic [ref=e9]:
+      - generic [ref=e10]: "── Test 1: GET /v1/models"
+      - generic [ref=e11]: ✅ HTTP 200 === 200
+      - generic [ref=e12]: ✅ response.object === "list"
+      - generic [ref=e13]: ✅ data[] is non-empty
+      - generic [ref=e14]: ✅ model id === "ap-assistant" (got "ap-assistant")
+      - generic [ref=e15]: "── Test 4: GET /health"
+      - generic [ref=e16]: ✅ HTTP 200 === 200
+      - generic [ref=e17]: ✅ health.status === "ok"
+      - generic [ref=e18]: "── Test 2: POST /v1/chat/completions (stream: false)"
+  - generic [ref=e19]:
+    - textbox "Ask the AP assistant (e.g. classify an invoice)…" [ref=e20]
+    - button "Send" [ref=e21] [cursor=pointer]
+  - generic [ref=e22]: Connected to http://localhost:8082

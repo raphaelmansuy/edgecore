@@ -34,6 +34,7 @@ from typing import AsyncIterator, Optional
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -164,6 +165,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Allow cross-origin requests from browser-based test pages and Open WebUI
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
 
 # ---------------------------------------------------------------------------
 # EdgeCore health endpoints
@@ -279,4 +288,5 @@ async def chat_completions(
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("server:app", host="0.0.0.0", port=8080, reload=False)
+    _port = int(os.environ.get("PORT", 8080))
+    uvicorn.run("server:app", host="0.0.0.0", port=_port, reload=False)

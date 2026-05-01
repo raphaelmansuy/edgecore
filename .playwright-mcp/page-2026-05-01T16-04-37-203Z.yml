@@ -1,0 +1,48 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]: ap-assistant
+    - generic [ref=e4]: ap-assistant
+    - generic [ref=e5]: (1 model available)
+  - generic [ref=e6]:
+    - generic [ref=e23]:
+      - generic [ref=e24]: 👤
+      - generic [ref=e25]: "Classify this invoice — Vendor: AWS, EC2: $432, S3: $11.50, Total: $443.50"
+    - generic [ref=e26]:
+      - generic [ref=e27]: 🤖
+      - generic [ref=e28]: "| Field | Detail | | :--- | :--- | | **Vendor** | AWS | | **Total Amount** | $443.50 | | **Category** | Cloud Computing / Hosting | | **Anomalies** | None detected. Costs are traceable to specific AWS services. |"
+    - generic [ref=e43]:
+      - generic [ref=e44]: 👤
+      - generic [ref=e45]: What payment terms should I request from a new SaaS vendor?
+    - generic [ref=e46]:
+      - generic [ref=e47]: 🤖
+      - generic [ref=e48]: "**Payment Terms Guidance (SaaS Vendor):** When negotiating with a new vendor, aim for terms that protect cash flow and clarify commitment. * **Desired Terms:** Standard aim is Net 30 (payment due 30 days after invoice date). If establishing a partnership, Net 45 may be acceptable. * **Milestone Billing:** Avoid large upfront commitments. Structure the contract to bill based on defined usage tiers or milestones (e.g., paid quarterly after proof of service, not annually upfront). * **Pricing Structure:** Ensure the invoice clearly tracks based on usage agreements (e.g., per user, per GB). Avoid \"all-in\" pricing without clear usage breakpoints. * **Contractual Clarity:** Confirm the contract defines service levels (SLAs), termination clauses, and refund policies related to unused licenses or early termination. * **Implementation:** Request an Initial Service Agreement (ISA) detailing payment schedules before signing the main Master Service Agreement (MSA)."
+  - generic [ref=e7]:
+    - strong [ref=e8]: E2E Test Log
+    - generic [ref=e9]:
+      - generic [ref=e10]: "── Test 1: GET /v1/models"
+      - generic [ref=e11]: ✅ HTTP 200 === 200
+      - generic [ref=e12]: ✅ response.object === "list"
+      - generic [ref=e13]: ✅ data[] is non-empty
+      - generic [ref=e14]: ✅ model id === "ap-assistant" (got "ap-assistant")
+      - generic [ref=e15]: "── Test 4: GET /health"
+      - generic [ref=e16]: ✅ HTTP 200 === 200
+      - generic [ref=e17]: ✅ health.status === "ok"
+      - generic [ref=e18]: "── Test 2: POST /v1/chat/completions (stream: false)"
+      - generic [ref=e29]: ✅ HTTP 200 === 200
+      - generic [ref=e30]: ✅ object === "chat.completion"
+      - generic [ref=e31]: ✅ content is non-empty string
+      - generic [ref=e32]: "Reply: \"PONG\""
+      - generic [ref=e33]: "── Test 3: POST /v1/chat/completions (stream: true)"
+      - generic [ref=e34]: ✅ HTTP 200 === 200
+      - generic [ref=e35]: "✅ Content-Type: text/event-stream"
+      - generic [ref=e36]: ✅ first chunk carries delta.role === 'assistant'
+      - generic [ref=e37]: ✅ received 14 content chunks
+      - generic [ref=e38]: "✅ last chunk has finish_reason: 'stop'"
+      - generic [ref=e39]: "✅ stream ends with data: [DONE]"
+      - generic [ref=e40]: ✅ assembled text is non-empty (212 chars)
+      - generic [ref=e41]: "Full response (212 chars): \"| Field | Detail | | :--- | :--- | | **Vendor** | AWS | | **Total Amount** | $443.50 | | **Category*…\""
+      - generic [ref=e42]: "── Suite complete: 16 passed, 0 failed"
+  - generic [ref=e19]:
+    - textbox "Ask the AP assistant (e.g. classify an invoice)…" [ref=e20]
+    - button "Send" [ref=e21] [cursor=pointer]
+  - generic [ref=e22]: Ready
