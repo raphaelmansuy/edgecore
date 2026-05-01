@@ -1,0 +1,74 @@
+---
+# AgentDeployment — runs the Open WebUI-compatible AP Assistant in EdgeCore
+apiVersion: edgecore.io/v1
+kind: AgentDeployment
+metadata:
+  name: ap-assistant
+  namespace: default
+spec:
+  replicas: 1
+  runtime: runc                       # use kata-fc for production isolation
+  image: edgecore/ap-assistant:dev
+  port: 8080
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      cpu: "1000m"
+      memory: "512Mi"
+
+  agentSpec:
+    framework: pydantic-ai
+    model: gemma4:latest
+    capabilities:
+      - ap-assistant
+      - invoice-qa
+      - expense-policy
+
+    # Environment passed into the container
+    env:
+      - name: MODEL_ID
+        value: "ap-assistant"
+      - name: OLLAMA_BASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: ollama-connection
+            key: base_url
+            optional: true   # falls back to http://localhost:11434/v1
+
+    # Optional: require Bearer token for Open WebUI connections
+    # Uncomment and create the secret if you want auth:
+    # - name: OPENWEBUI_API_KEY
+    #   valueFrom:
+    #     secretKeyRef:
+    #       name: openwebui-agent-key
+    #       key: api_key
+
+    # Run an eval on every new deploy to gate quality
+    evalOnDeploy:
+      enabled: true
+      goldenDataset:
+        - input: "What is the expense category for an AWS invoice?"
+          expectedContains: "software"
+        - input: "Flag this invoice: Vendor: Unknown Corp, Total: $10000"
+          expectedContains: "anomal"
+      qualityGate:
+        minScore: 0.7
+
+---
+# AgentCatalogEntry — automatically created by the operator, shown here for reference
+# The operator creates this from the AgentDeployment above.
+# Do not apply this manually — it will be overwritten.
+#
+# apiVersion: edgecore.io/v1
+# kind: AgentCatalogEntry
+# metadata:
+#   name: ap-assistant
+# spec:
+#   capabilities: [ap-assistant, invoice-qa, expense-policy]
+#   endpoints:
+#     chat: /v1/chat/completions     # OpenAI-compatible
+#     models: /v1/models             # model discovery
+#     health: /health

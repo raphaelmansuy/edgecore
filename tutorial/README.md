@@ -90,6 +90,7 @@ These fully-tested agents are in `examples/` — run them locally or deploy them
 |---------|-----------|-------|---------------|-------|
 | [invoice-classifier](../examples/invoice-classifier/) | PydanticAI 1.89 | gemma4:latest (Ollama) | AP automation — classifies invoices, extracts line items, flags anomalies | 6 unit + 2 integration |
 | [order-router](../examples/order-router/) | Google ADK 1.18 | gemma4:latest (Ollama) | Order fulfillment — routes orders to optimal warehouse via 3-agent coordination | 10 unit + 2 integration |
+| [openwebui-agent](../examples/openwebui-agent/) | PydanticAI 1.89 | gemma4:latest (Ollama) | Conversational AP assistant with Open WebUI chat UI — `/v1/models` + SSE streaming | 9 unit + 2 integration |
 
 **Quick start (requires Ollama with gemma4:latest):**
 

@@ -550,3 +550,117 @@ The **platform** (EdgeCore) handles:
 - Eval jobs, governance, audit logs
 
 You write the business logic. The platform and framework handle everything else.
+
+---
+
+## 13. Expose Your Agent to Open WebUI
+
+[Open WebUI](https://openwebui.com/) is an open-source chat interface (similar to ChatGPT's UI) that can connect to *any* server that speaks the OpenAI Chat Completions protocol. Because your EdgeCore agents expose `POST /v1/chat/completions`, they connect to Open WebUI in under a minute — no plugins, no middleware.
+
+```
++----------------+     GET /v1/models           +--------------------+
+| Open WebUI     |  ────────────────────────>   |  Your EdgeCore     |
+| (chat browser) |  <────────────────────────   |  Agent             |
+|                |     ["ap-assistant"]         |                    |
+|                |                             |  POST /v1/chat/    |
+|                |  POST /v1/chat/completions  |  completions       |
+|                |  (stream: true) ─────────>  |  → SSE chunks      |
+|                |  <─── SSE delta chunks ───  |  → PydanticAI      |
++----------------+                             |  → gemma4:latest   |
+                                               +--------------------+
+```
+
+A fully working example is in `examples/openwebui-agent/`. It exposes:
+- `GET /v1/models` — returns `["ap-assistant"]` so Open WebUI's model picker is populated automatically
+- `POST /v1/chat/completions` — SSE streaming and batch modes, with optional Bearer token auth
+
+### Try It Now (5 minutes)
+
+**Step 1:** Start the agent:
+
+```bash
+cd examples/openwebui-agent
+pip install -r requirements.txt
+export OLLAMA_BASE_URL=http://localhost:11434/v1
+python server.py
+# [ap-assistant] started — model=ap-assistant ollama=http://localhost:11434/v1
+```
+
+**Step 2:** Start Open WebUI (Docker):
+
+```bash
+docker run -d -p 3000:8080 \
+  --add-host=host.docker.internal:host-gateway \
+  -v open-webui:/app/backend/data \
+  --name open-webui \
+  ghcr.io/open-webui/open-webui:main
+```
+
+**Step 3:** Connect in Open WebUI:
+1. Open http://localhost:3000
+2. **⚙ Admin Settings** → **Connections** → **OpenAI** → **➕ Add Connection**
+3. **URL:** `http://host.docker.internal:8080/v1`
+4. **API Key:** leave blank
+5. **Save** — Open WebUI fetches `/v1/models` and `ap-assistant` appears in the model picker
+
+**Step 4:** Select `ap-assistant` in the model picker and chat:
+
+```
+You: Classify this invoice — Vendor: AWS, EC2: $432, S3: $11.50, Total: $443.50
+
+ap-assistant: **Vendor:** Amazon Web Services (AWS)
+              **Category:** Software / Cloud Services
+              **Total:** $443.50
+
+              | Line Item | Amount |
+              |-----------|--------|
+              | EC2       | $432.00|
+              | S3        | $11.50 |
+
+              **Anomalies:** None — AWS is a known vendor.
+```
+
+### How the Server Works
+
+The key is implementing two endpoints with the OpenAI schema:
+
+```python
+# server.py (examples/openwebui-agent/server.py)
+
+# 1. Model discovery — Open WebUI calls this immediately after you add the connection
+@app.get("/v1/models")
+async def list_models():
+    return {"object": "list", "data": [{"id": "ap-assistant", "object": "model"}]}
+
+# 2. Chat — Open WebUI always sends stream=true for the chat interface
+@app.post("/v1/chat/completions")
+async def chat_completions(req: ChatCompletionRequest):
+    if req.stream:
+        # SSE: yield OpenAI-format delta chunks from PydanticAI's run_stream()
+        return StreamingResponse(_sse_stream(messages), media_type="text/event-stream")
+    else:
+        # Batch: return a complete chat.completion object
+        text = await chat(messages)
+        return {"object": "chat.completion", "choices": [{"message": {"content": text}}]}
+```
+
+The `_sse_stream()` generator calls `agent.run_stream(prompt)` from PydanticAI and yields each delta in the OpenAI SSE format that Open WebUI expects:
+
+```
+data: {"id":"chatcmpl-abc","choices":[{"delta":{"role":"assistant"}}]}
+
+data: {"id":"chatcmpl-abc","choices":[{"delta":{"content":"**Vendor:**"}}]}
+
+data: [DONE]
+```
+
+### Run the Tests
+
+```bash
+cd examples/openwebui-agent
+python3 -m pytest test_server.py -v -m "not integration" -p no:sugar
+# 9 passed — covers /v1/models, streaming SSE, non-streaming, auth guard, health
+```
+
+> **Why is Open WebUI a good frontend for EdgeCore agents?**  
+> It gives every agent a production-quality UI (conversation history, multi-user accounts, file uploads, RAG) for free — without writing any frontend code. Your agent just speaks the OpenAI protocol; Open WebUI handles the rest.
