@@ -1,0 +1,97 @@
+apiVersion: edgecore.io/v1alpha1
+kind: AgentDeployment
+metadata:
+  name: cosmic-quest
+  namespace: default
+  labels:
+    app: cosmic-quest
+    edgecore.io/framework: google-adk
+    edgecore.io/model: gemma4
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cosmic-quest
+  template:
+    metadata:
+      labels:
+        app: cosmic-quest
+    spec:
+      containers:
+        - name: agent
+          image: edgecore/cosmic-quest:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: AGENT_DEPLOYMENT_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # Route through EdgeCore LiteLLM proxy → Ollama (OpenAI-compatible endpoint)
+            - name: OLLAMA_API_BASE
+              value: "http://litellm-proxy.edgecore-system.svc.cluster.local:4000"
+            - name: OPENAI_API_BASE
+              value: "http://litellm-proxy.edgecore-system.svc.cluster.local:4000/v1"
+            - name: OPENAI_API_KEY
+              value: "ollama"
+            - name: OLLAMA_MODEL
+              value: "gemma4:latest"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+  agentSpec:
+    description: >
+      Cosmic Quest plans space missions using a Google ADK multi-agent system:
+      a Mission Control orchestrator coordinates a Navigation Officer agent
+      (trajectory, fuel calculations) and a Science Officer agent (experiments,
+      supply manifest) to produce complete mission briefs.
+    capabilities:
+      - space-mission-planning
+      - orbital-mechanics
+      - science-programme-design
+      - supply-estimation
+    framework: google-adk
+    model: gemma4:latest
+    healthPath: /health
+    evalOnDeploy: true
+---
+# Service to expose the agent within the cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: cosmic-quest
+  namespace: default
+spec:
+  selector:
+    app: cosmic-quest
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+  type: ClusterIP
