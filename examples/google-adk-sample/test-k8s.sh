@@ -5,14 +5,41 @@
 # Works against any running instance: local dev, Docker, or Kubernetes.
 #
 # Usage:
-#   ./test-k8s.sh                        # test http://localhost:8080
+#   ./test-k8s.sh                        # auto-detect port
+#   ./test-k8s.sh http://localhost:8080  # explicit URL
 #   ./test-k8s.sh http://localhost:9090  # custom port
 #   ./test-k8s.sh http://my-cluster/     # k8s via ingress
 # =============================================================================
 
 set -euo pipefail
 
-BASE_URL="${1:-http://localhost:8080}"
+# ---- auto-detect base URL if not provided ------------------------------------
+
+_AUTO_DETECT_PORTS=(8080 8081 8082 8181 8000 9000)
+
+if [[ -n "${1:-}" ]]; then
+  BASE_URL="$1"
+else
+  BASE_URL=""
+  _PROBE_TMP=$(mktemp)
+  for _PORT in "${_AUTO_DETECT_PORTS[@]}"; do
+    _CODE=$(curl -s --max-time 2 "http://localhost:${_PORT}/health" \
+      -w "%{http_code}" -o "$_PROBE_TMP" 2>/dev/null || true)
+    _BODY=$(cat "$_PROBE_TMP" 2>/dev/null || echo "")
+    if [[ "$_CODE" == "200" ]] && \
+       echo "$_BODY" | python3 -c \
+         "import sys,json; d=json.load(sys.stdin); assert d.get('agent')=='cosmic-quest'" \
+         2>/dev/null; then
+      BASE_URL="http://localhost:${_PORT}"
+      break
+    fi
+  done
+  rm -f "$_PROBE_TMP"
+  if [[ -z "$BASE_URL" ]]; then
+    BASE_URL="http://localhost:8080"   # keep as reference in error messages
+  fi
+fi
+
 PASS=0
 FAIL=0
 SKIP=0
