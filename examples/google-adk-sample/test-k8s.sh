@@ -91,17 +91,46 @@ echo -e "${BOLD}Target: ${BASE_URL}${RESET}"
 
 header "Connectivity"
 
-HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "${BASE_URL}/health" 2>/dev/null || echo "000")
-if [[ "$HTTP_CODE" == "200" ]]; then
-  ok "Server reachable at ${BASE_URL}"
-else
-  fail "Server unreachable at ${BASE_URL} (HTTP ${HTTP_CODE})"
+HEALTH_TMPFILE=$(mktemp)
+HTTP_CODE=$(curl -s --max-time 5 "${BASE_URL}/health" -w "%{http_code}" -o "$HEALTH_TMPFILE" 2>/dev/null)
+HEALTH_BODY=$(cat "$HEALTH_TMPFILE" 2>/dev/null || echo "")
+rm -f "$HEALTH_TMPFILE"
+
+if [[ "$HTTP_CODE" == "000" ]]; then
+  fail "No response from ${BASE_URL} (connection refused or timeout)"
   echo ""
-  echo -e "${RED}Cannot continue — server is not responding.${RESET}"
-  echo "  Make sure the server is running:"
-  echo "    python server.py                    # local dev"
+  echo -e "${RED}Cannot continue — nothing is listening on ${BASE_URL}.${RESET}"
+  echo "  Start the server first:"
+  echo "    python server.py                             # local dev (default port 8080)"
+  echo "    PORT=8181 python server.py                   # custom port"
   echo "    kubectl port-forward svc/cosmic-quest 8080:80  # kubernetes"
+  echo ""
+  echo "  Then re-run:"
+  echo "    ./test-k8s.sh http://localhost:8080"
   exit 1
+elif [[ "$HTTP_CODE" != "200" ]]; then
+  # Something is listening but it isn't cosmic-quest (e.g. another service on port 8080)
+  fail "Port occupied by a different service at ${BASE_URL} (HTTP ${HTTP_CODE})"
+  echo ""
+  echo -e "${RED}Cannot continue — got HTTP ${HTTP_CODE} from ${BASE_URL}/health.${RESET}"
+  echo "  Port 8080 is in use by another process. Try a different port:"
+  echo "    PORT=8181 python server.py                   # run on 8181"
+  echo "    ./test-k8s.sh http://localhost:8181          # then test on 8181"
+  echo ""
+  echo "  For Kubernetes port-forward, pick a free local port:"
+  echo "    kubectl port-forward svc/cosmic-quest 8181:80"
+  echo "    ./test-k8s.sh http://localhost:8181"
+  echo ""
+  echo "  To find what is using port 8080:"
+  echo "    lsof -i :8080"
+  exit 1
+else
+  # Verify we're actually talking to cosmic-quest, not a different server
+  if echo "$HEALTH_BODY" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('agent')=='cosmic-quest'" 2>/dev/null; then
+    ok "cosmic-quest server reachable at ${BASE_URL}"
+  else
+    ok "Server reachable at ${BASE_URL} (HTTP 200 — agent identity unconfirmed)"
+  fi
 fi
 
 # ---- health endpoints --------------------------------------------------------
