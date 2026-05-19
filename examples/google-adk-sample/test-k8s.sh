@@ -294,6 +294,42 @@ if [[ "$MISSION_STATUS" == "200" ]]; then
 
   assert_not_contains "POST /mission — no fallback error" \
     "Mission planning failed" "$BRIEF"
+
+  # ---- pretty-print question / answer ---------------------------------------
+  if [[ "$BRIEF_LEN" -gt "100" ]]; then
+    DEST=$(echo "$MISSION_BODY"  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('destination','?').title())" 2>/dev/null || echo "Moon")
+    CREW=$(echo "$MISSION_JSON"  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('crew_size','?'))"          2>/dev/null || echo "2")
+    NAME=$(echo "$MISSION_JSON"  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('mission_name','?'))"       2>/dev/null || echo "K8s E2E Test")
+    MASS=$(echo "$MISSION_JSON"  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('spacecraft_dry_mass_kg','?'))" 2>/dev/null || echo "30000")
+
+    echo ""
+    echo -e "${BOLD}${CYAN}  ┌─ Mission Request ──────────────────────────────────────────────────┐${RESET}"
+    printf  "${BOLD}${CYAN}  │${RESET}  %-68s${BOLD}${CYAN}│${RESET}\n" ""
+    printf  "${BOLD}${CYAN}  │${RESET}  %-68s${BOLD}${CYAN}│${RESET}\n" "Mission name : $NAME"
+    printf  "${BOLD}${CYAN}  │${RESET}  %-68s${BOLD}${CYAN}│${RESET}\n" "Destination  : $DEST"
+    printf  "${BOLD}${CYAN}  │${RESET}  %-68s${BOLD}${CYAN}│${RESET}\n" "Crew size    : $CREW astronauts"
+    printf  "${BOLD}${CYAN}  │${RESET}  %-68s${BOLD}${CYAN}│${RESET}\n" "Dry mass     : ${MASS} kg"
+    printf  "${BOLD}${CYAN}  │${RESET}  %-68s${BOLD}${CYAN}│${RESET}\n" ""
+    echo -e "${BOLD}${CYAN}  └────────────────────────────────────────────────────────────────────┘${RESET}"
+
+    echo ""
+    echo -e "${BOLD}${GREEN}  ┌─ Agent Response ────────────────────────────────────────────────────┐${RESET}"
+    echo -e "${BOLD}${GREEN}  │${RESET}"
+    # Wrap the brief at 70 chars and indent each line
+    echo "$BRIEF" | python3 -c "
+import sys, textwrap
+text = sys.stdin.read().strip()
+for paragraph in text.split('\n'):
+    if not paragraph.strip():
+        print('  \u2502')
+        continue
+    for line in textwrap.wrap(paragraph, width=70) or ['']:
+        print(f'  \u2502  {line}')
+"
+    echo -e "${BOLD}${GREEN}  │${RESET}"
+    echo -e "${BOLD}${GREEN}  └────────────────────────────────────────────────────────────────────┘${RESET}"
+    echo ""
+  fi
 else
   skip "POST /mission LLM assertions skipped (server unavailable or LLM not responding)"
 fi
